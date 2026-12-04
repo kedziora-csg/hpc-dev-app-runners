@@ -142,6 +142,12 @@ want "pals trap"       "-ppn 128"                     "$(run "mpi_launch_flags m
 want "openmpi bound"   "--map-by ppr:16:node:pe=8 --bind-to core" \
                        "$(run "mpi_launch_flags openmpi 16 8 bound")"
 want "openmpi trap"    "-N 16"                        "$(run "mpi_launch_flags openmpi 16 1 trap")"
+# Open MPI 5 refuses to bind one rank across sockets; such a rank is unbound
+# and its OpenMP threads are pinned instead.  64 cores a socket is still bound.
+want "openmpi rank wider than a socket" "--map-by ppr:1:node --bind-to none" \
+     "$(run "TOPO_CORES_PER_SOCKET=64 mpi_launch_flags openmpi 1 128 bound")"
+want "openmpi rank of one socket"       "--map-by ppr:2:node:pe=64 --bind-to core" \
+     "$(run "TOPO_CORES_PER_SOCKET=64 mpi_launch_flags openmpi 2 64 bound")"
 
 run "mpi_launch_flags nosuch 1 1 bound" >/dev/null 2>&1
 want "a family the cluster does not list is refused" 1 "$?"
