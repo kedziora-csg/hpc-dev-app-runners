@@ -988,6 +988,44 @@ device, as before) and two `derecho-osu` cells of the gcc14 MPICH image on cpu
   - the `nvhpc/26.1` pin, for the same reason and because it moves the CPU
     nodes' nvhpc cells.
 
+**A CUDA-aware host Open MPI: the site's 26.10 test stacks, 2026-12-04.**
+Work on the site's side, done with another agent, built Open MPI with CUDA
+in a Spack test stack for each cluster. It is the answer to D7's "Open MPI
+waits", if it holds up. The test modules are switched to by sourcing:
+
+```bash
+# Derecho
+source /glade/derecho/scratch/bneuman/spack-tests/derecho/26.10/envs/build/bin/use_modules
+# Casper
+source /glade/derecho/scratch/bneuman/spack-tests/casper/26.10/envs/build/bin/use_modules
+```
+
+The script replaces the module tree (`module --force purge`, then the
+stack's own Lmod init), and `reset_modules` returns to the system's. It
+checks `HPC_SYSTEM` against the stack's cluster.
+- **What the Derecho stack holds** (inspected 2026-12-04, not run):
+  - `openmpi/5.0.11` under `ncarenv/26.10` with `gcc/14.4.0`,
+    `intel/2026.2.0` or `nvhpc/26.9`; Casper's has `5.0.10` as well;
+  - the nvhpc build, `openmpi/5.0.11/nvhpc/26.9/gvv5`, is configured
+    `--with-cuda` (`cuda/12.9.1`, which the module loads: the factory's CUDA
+    12.9), and `ompi_info` lists the `cuda` accelerator, `smcuda` BTL,
+    `cuda` coll and the `cuda` MPI extension;
+  - the network is libfabric 2.5.1 through the `ofi` MTL and BTL, with UCC
+    1.9; no UCX;
+  - single copy is CMA: it is configured `--without-xpmem`, so the XPMEM
+    result for Cray MPICH (step 3, "Single copy") does not carry over.
+- **What it would change here:**
+  - the `a100` node type's `openmpi` launcher could load this Open MPI in
+    place of `openmpi/5.0.9/nvhpc/26.1/2z45`, and `gpu_aware_mpi` would then
+    mean something for Open MPI too (D7 sets it only for Cray MPICH);
+  - nvhpc 26.9, not 26.1: the pin question above becomes which nvhpc the
+    26.10 stack ships;
+  - the October TCP fallback of `openmpi/5.0.9` (the `osu_alltoall`
+    walltimes) may be gone with libfabric 2.5.1; untested.
+- **Not yet:** an OSU run with device buffers through it, on one node and
+  across two. The stacks are in scratch and are tests, so `sites/` names
+  none of it until the site publishes the 26.10 stack.
+
 ### Step 4 -- the apps
 
 Two apps per benchmark, one per node type, with figures of the same names, so
