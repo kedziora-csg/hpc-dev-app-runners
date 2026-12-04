@@ -1043,6 +1043,25 @@ McCalpin's own code on the CPU gives the closer comparison.
     rules' configuration. Ranks on several NUMA domains are a variant.
   - Figures: `copy_gbs`, `scale_gbs`, `add_gbs`, `triad_gbs` (primary), and
     `valid=` from the solution check.
+- **`stream` as written, 2026-12-04** (`apps/stream/`, not yet built in CI
+  or run on a compute node). Two changes from the sketch above:
+  - **`stream_mpi.c`, McCalpin's MPI version** (revision 1.8, the 5.10
+    kernels), not `stream.c`. hpcrun runs every cell under the MPI launcher,
+    and `stream.c` as N ranks is N unsynchronised copies writing into one
+    `app.out`. `stream_mpi.c` spreads each array over every rank, puts a
+    barrier around each kernel, and rank 0 reports the aggregate, so the
+    `numa`, `ccd` and `pureMPI` placements are the same binary. The source
+    is unmodified and checked by sha256.
+  - **Two compiled sizes, not one sized at run time.** The size is a define
+    in both versions, and patching it into a run-time value would make the
+    code a variant. `build.sh` builds `stream_mpi` at 1e9 elements an array
+    (8 GiB; 24 GiB for three, spread over the job's nodes: 4x the L3 of up
+    to 8 Derecho nodes) and `stream_mpi.smoke` at 4e6. `launch` picks by
+    `HPCRUN_SCALE`, and `prepare` declines a cell whose share does not fit
+    in 90% of `HPCRUN_MEM_PER_NODE_MB`.
+  - Smoke runs in the gcc14, nvhpc and oneapi mpich images on a login node:
+    built, validated, all four figures extracted. `hpcrun/experiments/derecho-stream.yaml`
+    sweeps 1x128, 2x64, 8x16, 16x8 and 128x1 on one node.
 - **`nvstream` (A100 nodes): NVIDIA-STREAM 26.2.0** (`stream_test`, from the
   archive, D8).
   - It is not MPI. Each rank runs one copy on the GPU the runner gave it, and

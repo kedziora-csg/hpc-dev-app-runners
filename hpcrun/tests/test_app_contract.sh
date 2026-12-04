@@ -278,6 +278,89 @@ has "blas: extract records the MKL instruction cap"      "${TMP}/mkl.kv" "mkl_in
 grep -q '^core=' "${TMP}/mkl.kv" && bad "blas: an MKL row carries an OpenBLAS core" \
                                  || ok "blas: an MKL row carries no OpenBLAS core"
 
+#-- stream: launch picks the compiled size, prepare checks it fits ------------
+echo
+app_resolve stream "${LAUNCH}" "${TMP}/stream" >/dev/null 2>&1
+run="${TMP}/stream/run"; mkdir -p "${run}"
+want "stream: launch runs the full-size binary" "/container/bin/stream_mpi" \
+     "$(HPCRUN_SCALE=node app_argv)"
+want "stream: a smoke cell runs the small binary" "/container/bin/stream_mpi.smoke" \
+     "$(HPCRUN_SCALE=smoke app_argv)"
+
+# 3 arrays x 8 bytes x 1e9 elements is 22888 MiB; prepare wants it under 90%
+# of a node's memory, and spreads it over the job's nodes.
+mem_was="${HPCRUN_MEM_PER_NODE_MB:-}"
+app_export_geometry "${run}" numa 1 8 8 16
+export HPCRUN_MEM_PER_NODE_MB=235520
+app_prepare "${run}" && ok "stream: prepare accepts a node with room for the arrays" \
+                     || bad "stream: prepare declined a node with 230 GiB"
+export HPCRUN_MEM_PER_NODE_MB=16384
+if app_prepare "${run}"; then
+    bad "stream: prepare accepted 22 GiB of arrays on a 16 GiB node"
+else
+    ok "stream: prepare declines a node too small for the arrays"
+    grep -q 'declined' "${run}/prepare.log" && ok "stream: ...and says why in prepare.log" \
+                                            || bad "stream: decline gave no reason"
+fi
+app_export_geometry "${run}" numa 2 16 8 16
+app_prepare "${run}" && ok "stream: two such nodes share the arrays, and fit" \
+                     || bad "stream: prepare did not divide the arrays over the nodes"
+export HPCRUN_MEM_PER_NODE_MB=
+app_prepare "${run}" && ok "stream: unknown memory is not a reason to decline" \
+                     || bad "stream: declined for want of a memory figure"
+export HPCRUN_MEM_PER_NODE_MB="${mem_was}"
+
+# extract against a real run: stream_mpi.smoke, gcc14 mpich, 2 ranks x 2
+# threads, Derecho login node, 2026-12-04 (the timer and banner lines trimmed).
+cat > "${run}/app.out" <<'STREAMOUT'
+-------------------------------------------------------------
+STREAM version $Revision: 1.8 $
+-------------------------------------------------------------
+This system uses 8 bytes per array element.
+-------------------------------------------------------------
+Total Aggregate Array size = 4000000 (elements)
+Total Aggregate Memory per array = 30.5 MiB (= 0.0 GiB).
+Total Aggregate memory required = 91.6 MiB (= 0.1 GiB).
+Data is distributed across 2 MPI ranks
+   Array size per MPI rank = 2000000 (elements)
+   Memory per array per MPI rank = 15.3 MiB (= 0.0 GiB).
+   Total memory per MPI rank = 45.8 MiB (= 0.0 GiB).
+-------------------------------------------------------------
+Each kernel will be executed 20 times.
+Number of Threads requested for each MPI rank = 2
+Number of Threads counted for rank 0 = 2
+-------------------------------------------------------------
+Function    Best Rate MB/s  Avg time     Min time     Max time
+Copy:          31677.9     0.002387     0.002020     0.003863
+Scale:         32012.0     0.002398     0.001999     0.002939
+Add:           37709.0     0.003175     0.002546     0.003963
+Triad:         35556.5     0.003300     0.002700     0.004267
+-------------------------------------------------------------
+Solution Validates: avg error less than 1.000000e-13 on all three arrays
+-------------------------------------------------------------
+STREAMOUT
+app_extract "${run}" "${TMP}/stream.kv"
+has "stream: extract reports Triad in GB/s, the primary figure" "${TMP}/stream.kv" "triad_gbs=35.556"
+has "stream: extract reports Copy"                 "${TMP}/stream.kv" "copy_gbs=31.678"
+has "stream: extract reports Scale"                "${TMP}/stream.kv" "scale_gbs=32.012"
+has "stream: extract reports Add"                  "${TMP}/stream.kv" "add_gbs=37.709"
+has "stream: extract reports the mean Triad time"  "${TMP}/stream.kv" "triad_avg_s=0.003300"
+has "stream: extract reports the array size"       "${TMP}/stream.kv" "array_mib=30.5"
+has "stream: extract reports the threads a rank had" "${TMP}/stream.kv" "threads_counted=2"
+has "stream: extract reports STREAM's own check"   "${TMP}/stream.kv" "valid=true"
+
+sed -i.bak 's/^Solution Validates.*/Failed Validation on array c[], AvgRelAbsErr > epsilon (1.000000e-13)/' \
+    "${run}/app.out"
+app_extract "${run}" "${TMP}/stream-bad.kv"
+has "stream: a failed check is valid=false" "${TMP}/stream-bad.kv" "valid=false"
+
+rm -f "${run}/app.out" "${run}/app.out.bak"
+if app_extract "${run}" "${TMP}/stream-empty.kv" && [ ! -s "${TMP}/stream-empty.kv" ]; then
+    ok "stream: no output is a missing metric, not a failed run"
+else
+    bad "stream: a missing app.out should succeed with no metrics"
+fi
+
 #-- a bare executable is a legal, hook-free app --------------------------------
 echo
 unset HPCRUN_APP_DIR

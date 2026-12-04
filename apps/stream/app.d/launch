@@ -1,0 +1,9 @@
+#!/bin/bash
+#-------------------------------------------------------------------------------
+# stream/launch -- print the argv for this cell, one line.
+# The array size is compiled in, so the scale picks the binary.
+#-------------------------------------------------------------------------------
+case "${HPCRUN_SCALE:-node}" in
+    smoke) echo "/container/bin/stream_mpi.smoke" ;;
+    *)     echo "/container/bin/stream_mpi" ;;
+esac

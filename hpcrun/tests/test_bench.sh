@@ -266,7 +266,7 @@ want "derecho's base set is the six, mpich first, then the a100's -cuda pair" \
 # A sub-cluster's images: replaces the cluster's key by key: the cpu nodes run
 # the six, the a100 nodes only nvhpc on -cuda bases, and no CPU app.
 want "derecho's base set on each node type is its own" \
-    "cpu 6 derecho-blas,derecho-heffte,derecho-hpcg | a100 leap-nvhpc-mpich-cuda.sif leap-nvhpc-openmpi-cuda.sif -" \
+    "cpu 6 derecho-blas,derecho-heffte,derecho-hpcg,derecho-stream | a100 leap-nvhpc-mpich-cuda.sif leap-nvhpc-openmpi-cuda.sif -" \
     "$(python3 -c 'import sys
 sys.path.insert(0, ".")
 from benchlib import sitefile
