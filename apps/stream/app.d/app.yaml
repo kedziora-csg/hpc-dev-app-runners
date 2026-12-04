@@ -19,7 +19,6 @@ figures_of_merit:
   scale_gbs:    {units: GB/s, better: higher}
   add_gbs:      {units: GB/s, better: higher}
   triad_avg_s:  {units: s, better: lower, note: "mean Triad time, beside the best that triad_gbs is from"}
-  array_mib:    {units: MiB, better: higher, note: "one array, all ranks together; the run rules want 4x the job's last-level cache"}
   wall_s:       {units: s, better: lower, provided_by: runner}
 
 success_criteria:
@@ -35,8 +34,9 @@ notes: |
 
   The run rules want each array at least 4x the last-level cache of every
   node in the job together: 1e9 elements is 8 GiB, which meets it for up to
-  8 Derecho CPU nodes (256 MiB of L3 each).  extract reports array_mib so a
-  reader can check.
+  8 Derecho CPU nodes (256 MiB of L3 each).  extract also prints array_mib
+  (one array, all ranks together) and threads_counted, which describe the
+  cell rather than measure it, so they are not figures of merit.
 
   The arrays are first touched by the OpenMP threads that use them, so
   OMP_PROC_BIND/OMP_PLACES matter: 1 rank x every core a node is the run

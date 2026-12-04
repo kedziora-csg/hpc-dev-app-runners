@@ -1062,6 +1062,26 @@ McCalpin's own code on the CPU gives the closer comparison.
   - Smoke runs in the gcc14, nvhpc and oneapi mpich images on a login node:
     built, validated, all four figures extracted. `hpcrun/experiments/derecho-stream.yaml`
     sweeps 1x128, 2x64, 8x16, 16x8 and 128x1 on one node.
+  - **First results, 2026-12-04** (app workflow run 47439271301; jobs
+    8396701-06, and 8396870-72 for the openmpi images after the fix
+    below; one node, 7.6 GiB arrays, 3 repeats a cell, every cell valid):
+    - **Triad 233.5-234.2 GB/s in every cell**, whatever the compiler, MPI
+      or split of the 128 cores: a 0.3% spread. Add 232.5-233.6, Scale
+      209.7-210.5.
+    - **Copy 322-325 GB/s, 40% above Triad.** Each compiler evidently turns
+      the Copy loop into `memcpy`, whose non-temporal stores skip the
+      read-for-ownership; the other three kernels pay it. Counting that
+      read, Triad moves about 312 GB/s, close to Copy, and both are about
+      76% of the node's 409.6 GB/s (16 channels of DDR4-3200).
+      NVIDIA-STREAM's Triad compares with the 234, a CPU figure with no
+      streaming-store tuning.
+    - **Fixed on the way:** Open MPI 5 refused the 1x128 cell (exit 254,
+      "bound to CPUs in more than one package"), and `pe=` admits no
+      binding but core or hwt. `mpi_launch_flags` now leaves a rank wider
+      than a socket unbound (`--map-by ppr:1:node --bind-to none`), and
+      OpenMP pins its threads; the placement check passes it. And
+      `collect --best` ranks only the figures an app declares, not every
+      number it prints (`threads_counted`, `array_mib`).
 - **`nvstream` (A100 nodes): NVIDIA-STREAM 26.2.0** (`stream_test`, from the
   archive, D8).
   - It is not MPI. Each rank runs one copy on the GPU the runner gave it, and

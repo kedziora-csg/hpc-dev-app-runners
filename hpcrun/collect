@@ -421,8 +421,12 @@ def print_best(rows, metrics, include_failed=False):
 
         # The declared primary first, then any other metric the app reported,
         # then wall_s -- the runner's fallback clock, which belongs last.
+        # An app that declares its figures (better: in app.yaml) has said
+        # which keys are measurements; the rest -- a thread count, an array
+        # size, which kernel ran -- describe the cell and stay table columns.
         ordered = ([primary] if primary in app_metrics else []) \
-                  + [m for m in app_metrics if m != primary]
+                  + [m for m in app_metrics if m != primary
+                     and (not better or m in better)]
 
         for metric in ordered:
             ranked = rank_cells(pool, metric, better)
