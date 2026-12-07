@@ -1110,6 +1110,14 @@ McCalpin's own code on the CPU gives the closer comparison.
       0.1% of 1 x 128 and of 128 x 1. **The CPU node's figure for the
       comparison is Triad 327 GB/s, tuned** -- 80% of its 409.6 GB/s
       peak; Copy's 324 GB/s with ordinary stores was already near it.
+    - **Not the container** (job 8426570, `derecho-stream-baremetal/`,
+      one node, 1 x 128, THP `always`). Derecho's own compilers, unmodified
+      `stream.c`, no container, Triad: gcc 14.3 235.5-235.9, icx 2025.3
+      (`-qopt-streaming-stores=always`) 235.7, CCE 19 236.1-236.2, nvc 26.1
+      (`-fast`) 237.5-237.6 GB/s, none with a `vmovntpd`. The same gcc
+      binary inside the image: 235.4-235.5. The tuned binary in the same
+      job: 327.0-327.1. Derecho has no AOCC, whose `-fnt-store` is how
+      untuned Milan results usually get streaming stores; CCE rejects it.
     - **Fixed on the way:** Open MPI 5 refused the 1x128 cell (exit 254,
       "bound to CPUs in more than one package"), and `pe=` admits no
       binding but core or hwt. `mpi_launch_flags` now leaves a rank wider
