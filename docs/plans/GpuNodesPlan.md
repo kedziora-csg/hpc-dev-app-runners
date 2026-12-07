@@ -1085,6 +1085,31 @@ McCalpin's own code on the CPU gives the closer comparison.
       labelled `kernels=tuned`. `derecho-stream` runs both as variants.
       Every app's optimization flags now come from `apps/<app>/flags`
       (`apps/README.md`).
+    - **Flags against the tuned kernels, measured, 2026-12-07** (jobs
+      8425868 and 8425910, outside hpcrun: one node, 1 x 128, one thread a
+      core, two runs each, every run valid; `derecho-stream-flags/`).
+      Triad, GB/s:
+
+      | build | gcc 14.3 | icx 2026.1 | nvc 26.5 |
+      |---|---|---|---|
+      | `stream.c`, 2^28 elements, `-O3 -march/-tp -fopenmp`, `-mcmodel` | 235.8 | 236.4 | -- |
+      | + `-fprefetch-loop-arrays` / `-qopt-streaming-stores=always` / `-fast` | 235.6 | 235.1-236.2 | 237.4 |
+      | `stream_mpi.c -O3` | 234.5 | 234.5 | 234.0 |
+      | + the same flags, or `-qopt-prefetch=3`, `-Mnontemporal` | 234.5 | 234.3 | 234.2 |
+      | `stream_mpi.c`, tuned kernels | **327.2** | **327.0** | **327.0** |
+
+      No flag put a `vmovntpd` into any binary, on either source. The
+      `-mcmodel=large` that `stream.c`'s static arrays need is `medium` for
+      nvc, which rejects `large`.
+    - **The sweep, standard and tuned** (`derecho-stream`, jobs
+      8426025-30; 6 images x 5 placements x 2 kernel kinds, 3 repeats,
+      180 runs, all valid, every placement ok). Median Triad by cell:
+      standard 233.5-234.4 GB/s, tuned 326.6-327.2 GB/s, so +40% in every
+      image and placement. Tuned Copy 328.2-328.7, Scale 328.2-328.7, Add
+      326.4-327.0. Placement changes nothing: 2 x 64 (`socket`) is within
+      0.1% of 1 x 128 and of 128 x 1. **The CPU node's figure for the
+      comparison is Triad 327 GB/s, tuned** -- 80% of its 409.6 GB/s
+      peak; Copy's 324 GB/s with ordinary stores was already near it.
     - **Fixed on the way:** Open MPI 5 refused the 1x128 cell (exit 254,
       "bound to CPUs in more than one package"), and `pe=` admits no
       binding but core or hwt. `mpi_launch_flags` now leaves a rank wider
