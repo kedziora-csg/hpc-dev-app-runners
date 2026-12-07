@@ -96,10 +96,15 @@ rm -f ${probe} ${probe}.exe
 # MARCH_FLAGS in the Dockerfile so that it cannot be clobbered by anything that
 # re-sources config_env.sh later.
 MARCH_FLAGS="${APP_MARCH_FLAGS:-${MARCH_FLAGS}}"
+# The optimization flags are apps/hpcg/flags, by COMPILER_FAMILY.
+source "${SCRIPTDIR}/../lib/flags.sh" \
+    || { echo "cannot source apps/lib/flags.sh -- build from the repository's apps/"; exit 1; }
+OPT_FLAGS="$(app_opt_flags "${SCRIPTDIR}/flags")" || exit 1
 
 # MARCH_FLAGS carries the right spelling for this compiler (nvhpc needs -tp=,
 # not -march=, which it silently ignores).  Do not second-guess it here.
 echo "OpenMP flag : ${openmp_flag}"
+echo "OPT_FLAGS   : ${OPT_FLAGS:-<none>}"
 echo "MARCH_FLAGS : ${MARCH_FLAGS:-<unset, using compiler default>}"
 
 #-------------------------------------------------------------------------------
@@ -180,7 +185,7 @@ HPCG_LIBS     =
 HPCG_OPTS     =
 HPCG_DEFS     = \$(HPCG_OPTS) \$(HPCG_INCLUDES)
 CXX          = ${MPICXX}
-CXXFLAGS     = \$(HPCG_DEFS) -O3 ${MARCH_FLAGS} ${openmp_flag}
+CXXFLAGS     = \$(HPCG_DEFS) ${OPT_FLAGS} ${MARCH_FLAGS} ${openmp_flag}
 LINKER       = \$(CXX)
 LINKFLAGS    = \$(CXXFLAGS)
 ARCHIVER     = ar
@@ -243,7 +248,7 @@ chmod +x "${app_dst}/prepare" "${app_dst}/extract"
 # no longer describe the app.  The runner copies app.yaml into every results
 # directory, so this makes each row say what it measured -- otherwise two rows
 # differing by 30% could be AVX2 versus SSE2 and nothing would record it.
-printf 'built_with_march: "%s"\n' "${MARCH_FLAGS:-compiler default}" >> "${app_dst}/app.yaml"
+app_record_flags "${app_dst}/app.yaml" "${MARCH_FLAGS}" "${OPT_FLAGS}"
 echo "installed app contract: ${app_dst} (march: ${MARCH_FLAGS:-compiler default})"
 
 echo && echo "installed:" && ls -l ${HPCG_INSTALL_DIR}/bin/

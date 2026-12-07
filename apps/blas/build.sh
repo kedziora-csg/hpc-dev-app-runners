@@ -40,6 +40,12 @@ PROBE_DIR="${INSTALL_ROOT}/blas-probe"
 MPICC="${MPICC:-mpicc}"
 command -v ${MPICC} >/dev/null 2>&1 || { echo "no ${MPICC} -- is this an MPI image?"; exit 1; }
 MARCH_FLAGS="${APP_MARCH_FLAGS:-${MARCH_FLAGS}}"
+# The probe's optimization flags are apps/blas/flags, by COMPILER_FAMILY.
+# OpenBLAS is the portable artifact and keeps its own flags (above).
+source "${SCRIPTDIR}/../lib/flags.sh" \
+    || { echo "cannot source apps/lib/flags.sh -- build from the repository's apps/"; exit 1; }
+OPT_FLAGS="$(app_opt_flags "${SCRIPTDIR}/flags")" || exit 1
+echo "OPT_FLAGS   : ${OPT_FLAGS:-<none>} (the probe driver only)"
 echo "OpenBLAS    : ${OPENBLAS_VERSION}, DYNAMIC_ARCH, built with ${OPENBLAS_CC}"
 echo "MARCH_FLAGS : ${MARCH_FLAGS:-<unset>} (the probe driver only)"
 
@@ -62,7 +68,7 @@ rm -f "${PREFIX}"/lib/*.a
 lib="$(dirname "$(ls -d ${PREFIX}/lib*/libopenblas.so | head -1)")"
 
 mkdir -p "${PROBE_DIR}/bin"
-${MPICC} -O2 ${MARCH_FLAGS} -I"${PREFIX}/include" -o "${PROBE_DIR}/bin/blas_probe" \
+${MPICC} ${OPT_FLAGS} ${MARCH_FLAGS} -I"${PREFIX}/include" -o "${PROBE_DIR}/bin/blas_probe" \
     "${SCRIPTDIR}/blas_probe.c" -L"${lib}" -Wl,-rpath,"${lib}" -lopenblas -ldl -lm
 mkdir -p "${INSTALL_ROOT}/bin"
 ln -sf "${PROBE_DIR}/bin/blas_probe" "${INSTALL_ROOT}/bin/blas_probe"
@@ -76,7 +82,7 @@ rm -rf "${app_dst}" && mkdir -p "${app_dst}"
 cp -R "${app_src}/." "${app_dst}/"
 sed -i "s/@OPENBLAS_VERSION@/${OPENBLAS_VERSION}/g" "${app_dst}/app.yaml"
 chmod +x "${app_dst}/launch" "${app_dst}/extract"
-printf 'built_with_march: "%s"\n' "${MARCH_FLAGS:-compiler default}" >> "${app_dst}/app.yaml"
+app_record_flags "${app_dst}/app.yaml" "${MARCH_FLAGS}" "${OPT_FLAGS}"
 echo "installed app contract: ${app_dst}"
 
 cd "${STAGE_DIR}" && rm -rf "OpenBLAS-${OPENBLAS_VERSION}"

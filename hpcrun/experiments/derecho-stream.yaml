@@ -35,6 +35,13 @@ placements:
 omp_variants:
   - {name: percore, OMP_PROC_BIND: close, OMP_PLACES: cores}
 
+# McCalpin's kernels, and the same kernels with streaming stores (no flag
+# of gcc, icx or nvc produces those; apps/stream/stream_tuned.c).  Tuned
+# results are labelled kernels=tuned, as STREAM's license asks.
+variants:
+  - {name: standard, env: {STREAM_KERNELS: standard}}
+  - {name: tuned,    env: {STREAM_KERNELS: tuned}}
+
 sweep:
-  matrix:  [images, apps, placements, omp_variants]
-  per_job: [placements, omp_variants]   # every placement in one job, on one node
+  matrix:  [images, apps, placements, omp_variants, variants]
+  per_job: [placements, omp_variants, variants]   # all of it in one job, on one node

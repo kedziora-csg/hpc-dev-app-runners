@@ -1,0 +1,56 @@
+#!/bin/bash
+#-------------------------------------------------------------------------------
+# apps/lib/flags.sh -- an app's optimization flags for the image's compiler.
+#
+#     source "${SCRIPTDIR}/../lib/flags.sh"
+#     OPT_FLAGS="$(app_opt_flags "${SCRIPTDIR}/flags")"
+#
+# Two kinds of compile flag, kept in two places:
+#   - the TARGET (-march=znver3, -tp=zen3) is a fact about a machine.  It is
+#     the cluster's images.march, reaches build.sh as APP_MARCH_FLAGS, and is
+#     never written here.
+#   - the OPTIMIZATION flags (-O3, a vectorizer or streaming-store option) are
+#     a fact about an app and a compiler.  They live in apps/<app>/flags:
+#
+#         # family: flags      -- COMPILER_FAMILY, from the base's contract
+#         default: -O3
+#         oneapi:  -O3 -qopt-streaming-stores=always
+#
+#     The line for the image's COMPILER_FAMILY wins, else `default:`.  An
+#     empty value is a decision ("no flags"), not a gap.
+#
+# APP_OPT_FLAGS, when set, replaces the file's choice for one build: the way
+# to try a flag without editing the file.  Whatever is used, a build.sh
+# records it in the installed app.yaml as built_with_flags.
+#-------------------------------------------------------------------------------
+
+# app_opt_flags <flags-file> -- print the flags for ${COMPILER_FAMILY}.
+app_opt_flags () {
+    local file="$1"
+    if [ -n "${APP_OPT_FLAGS+set}" ] && [ -n "${APP_OPT_FLAGS}" ]; then
+        printf '%s\n' "${APP_OPT_FLAGS}"
+        return 0
+    fi
+    [ -f "${file}" ] || { echo "app_opt_flags: no flags file ${file}" >&2; return 1; }
+    awk -v fam="${COMPILER_FAMILY:-}" '
+        { sub(/#.*/, "") }
+        /^[[:space:]]*$/ { next }
+        {
+            key = $0; sub(/:.*/, "", key); gsub(/[[:space:]]/, "", key)
+            val = $0; sub(/^[^:]*:[[:space:]]*/, "", val); sub(/[[:space:]]+$/, "", val)
+            if (key == fam)       { mine = val; have = 1 }
+            if (key == "default") { dflt = val; hasd = 1 }
+        }
+        END {
+            if (have)      print mine
+            else if (hasd) print dflt
+            else { printf "app_opt_flags: no line for %s and no default\n", fam > "/dev/stderr"; exit 1 }
+        }' "${file}"
+}
+
+# app_record_flags <app.yaml> <march> <opt> -- the provenance lines every
+# app's installed contract ends with.
+app_record_flags () {
+    printf 'built_with_march: "%s"\n' "${2:-compiler default}" >> "$1"
+    printf 'built_with_flags: "%s"\n' "$3" >> "$1"
+}

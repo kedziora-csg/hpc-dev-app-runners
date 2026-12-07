@@ -26,6 +26,10 @@
       "type": "string",
       "description": "Not written by hand: an app's build.sh appends the -march= (or -tp=) flags it compiled with to the installed copy, so the image's contract says what tuning its binary has."
     },
+    "built_with_flags": {
+      "type": "string",
+      "description": "Not written by hand: the optimization flags an app's build.sh compiled with -- its apps/<app>/flags line for the image's COMPILER_FAMILY, or APP_OPT_FLAGS -- appended beside built_with_march (apps/lib/flags.sh)."
+    },
     "primary_fom": {
       "type": "string",
       "description": "Which figure of merit decides a comparison. Must name a key in figures_of_merit. Read host-side by hpcrun/collect, from the app.yaml copied into the results directory."

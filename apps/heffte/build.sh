@@ -57,6 +57,12 @@ command -v ${MPICXX} >/dev/null 2>&1 || { echo "no ${MPICXX} -- is this an MPI i
 # Same rule as apps/hpcg/build.sh: the app's own flags win, and nvhpc's spelling
 # arrives already chosen (-tp=), so nothing here second-guesses it.
 MARCH_FLAGS="${APP_MARCH_FLAGS:-${MARCH_FLAGS}}"
+# The driver's optimization flags are apps/heffte/flags, by COMPILER_FAMILY.
+# The FFTW builds below are libraries with their own flags, not the app's.
+source "${SCRIPTDIR}/../lib/flags.sh" \
+    || { echo "cannot source apps/lib/flags.sh -- build from the repository's apps/"; exit 1; }
+OPT_FLAGS="$(app_opt_flags "${SCRIPTDIR}/flags")" || exit 1
+echo "OPT_FLAGS   : ${OPT_FLAGS:-<none>}"
 echo "HeFFTe      : ${HEFFTE_ROOT} (${HEFFTE_VERSION})"
 echo "FFTW        : ${FFTW_ROOT}"
 echo "MARCH_FLAGS : ${MARCH_FLAGS:-<unset, using compiler default>}"
@@ -77,7 +83,7 @@ mkdir -p "${BENCH_DIR}/bin"
 # governs the libraries' own dependencies, so libheffte resolves libfftw3 to
 # this copy even before the soname match makes it share the loaded one.
 speed3d () {
-    ${MPICXX} -O3 ${MARCH_FLAGS} -std=c++14 \
+    ${MPICXX} ${OPT_FLAGS} ${MARCH_FLAGS} -std=c++14 \
         -I"${SRC}/benchmarks" -I"${SRC}/test" -I"${HEFFTE_ROOT}/include" \
         -o "$2" "${SRC}/benchmarks/$1.cpp" \
         -Wl,--disable-new-dtags -Wl,--no-as-needed \
@@ -137,7 +143,7 @@ rm -rf "${app_dst}" && mkdir -p "${app_dst}"
 cp -R "${app_src}/." "${app_dst}/"
 sed -i "s/@HEFFTE_VERSION@/${HEFFTE_VERSION}/g" "${app_dst}/app.yaml"
 chmod +x "${app_dst}/launch" "${app_dst}/extract"
-printf 'built_with_march: "%s"\n' "${MARCH_FLAGS:-compiler default}" >> "${app_dst}/app.yaml"
+app_record_flags "${app_dst}/app.yaml" "${MARCH_FLAGS}" "${OPT_FLAGS}"
 echo "installed app contract: ${app_dst} (march: ${MARCH_FLAGS:-compiler default})"
 
 for b in speed3d_r2c speed3d_r2c_avx2 speed3d_r2c_avx512; do

@@ -286,6 +286,16 @@ want "stream: launch runs the full-size binary" "/container/bin/stream_mpi" \
      "$(HPCRUN_SCALE=node app_argv)"
 want "stream: a smoke cell runs the small binary" "/container/bin/stream_mpi.smoke" \
      "$(HPCRUN_SCALE=smoke app_argv)"
+want "stream: STREAM_KERNELS=tuned runs the streaming-store binary" "/container/bin/stream_mpi.tuned" \
+     "$(HPCRUN_SCALE=node STREAM_KERNELS=tuned app_argv)"
+want "stream: ...and its smoke size at smoke scale" "/container/bin/stream_mpi.tuned.smoke" \
+     "$(HPCRUN_SCALE=smoke STREAM_KERNELS=tuned app_argv)"
+app_export_geometry "${run}" numa 1 8 8 16
+if STREAM_KERNELS=tunde app_prepare "${run}"; then
+    bad "stream: prepare accepted a misspelt STREAM_KERNELS"
+else
+    ok "stream: prepare declines a misspelt STREAM_KERNELS rather than run the standard binary"
+fi
 
 # 3 arrays x 8 bytes x 1e9 elements is 22888 MiB; prepare wants it under 90%
 # of a node's memory, and spreads it over the job's nodes.
@@ -348,6 +358,9 @@ has "stream: extract reports the mean Triad time"  "${TMP}/stream.kv" "triad_avg
 has "stream: extract reports the array size"       "${TMP}/stream.kv" "array_mib=30.5"
 has "stream: extract reports the threads a rank had" "${TMP}/stream.kv" "threads_counted=2"
 has "stream: extract reports STREAM's own check"   "${TMP}/stream.kv" "valid=true"
+has "stream: extract labels McCalpin's kernels"      "${TMP}/stream.kv" "kernels=standard"
+STREAM_KERNELS=tuned app_extract "${run}" "${TMP}/stream-tuned.kv"
+has "stream: extract labels the tuned kernels"         "${TMP}/stream-tuned.kv" "kernels=tuned"
 
 sed -i.bak 's/^Solution Validates.*/Failed Validation on array c[], AvgRelAbsErr > epsilon (1.000000e-13)/' \
     "${run}/app.out"
@@ -360,6 +373,26 @@ if app_extract "${run}" "${TMP}/stream-empty.kv" && [ ! -s "${TMP}/stream-empty.
 else
     bad "stream: a missing app.out should succeed with no metrics"
 fi
+
+#-- apps/lib/flags.sh: an app's optimization flags by compiler family ---------
+echo
+. "${ROOT}/apps/lib/flags.sh"
+ff="${TMP}/flags"
+printf '# comment\ndefault: -O3\noneapi:  -O3 -qopt-streaming-stores=always   # icx\nnvhpc:\n' > "${ff}"
+want "flags: a family's own line"        "-O3 -qopt-streaming-stores=always" "$(COMPILER_FAMILY=oneapi app_opt_flags "${ff}")"
+want "flags: default for a family with none" "-O3"                         "$(COMPILER_FAMILY=gcc app_opt_flags "${ff}")"
+want "flags: an empty line is a decision"    ""                            "$(COMPILER_FAMILY=nvhpc app_opt_flags "${ff}")"
+want "flags: APP_OPT_FLAGS overrides the file" "-O1"                       "$(COMPILER_FAMILY=oneapi APP_OPT_FLAGS=-O1 app_opt_flags "${ff}")"
+printf 'oneapi: -O2\n' > "${ff}"
+COMPILER_FAMILY=gcc app_opt_flags "${ff}" >/dev/null 2>&1 \
+    && bad "flags: no line and no default should fail the build" \
+    || ok "flags: no line and no default fails the build"
+for f in "${ROOT}"/apps/*/build.sh; do
+    a="$(basename "$(dirname "${f}")")"
+    [ -f "${ROOT}/apps/${a}/flags" ] && ok "flags: ${a} has a flags file" || bad "flags: ${a} has no apps/${a}/flags"
+    grep -q 'app_record_flags' "${f}" && ok "flags: ${a}'s build records built_with_flags" \
+                                      || bad "flags: ${a}'s build.sh does not record its flags"
+done
 
 #-- a bare executable is a legal, hook-free app --------------------------------
 echo

@@ -1068,13 +1068,23 @@ McCalpin's own code on the CPU gives the closer comparison.
     - **Triad 233.5-234.2 GB/s in every cell**, whatever the compiler, MPI
       or split of the 128 cores: a 0.3% spread. Add 232.5-233.6, Scale
       209.7-210.5.
-    - **Copy 322-325 GB/s, 40% above Triad.** Each compiler evidently turns
-      the Copy loop into `memcpy`, whose non-temporal stores skip the
-      read-for-ownership; the other three kernels pay it. Counting that
-      read, Triad moves about 312 GB/s, close to Copy, and both are about
-      76% of the node's 409.6 GB/s (16 channels of DDR4-3200).
-      NVIDIA-STREAM's Triad compares with the 234, a CPU figure with no
-      streaming-store tuning.
+    - **Copy 322-325 GB/s, 40% above Triad.** First explained here as each
+      compiler turning Copy into a streaming-store `memcpy`. Wrong for gcc
+      and nvc (2026-12-07, `objdump`): their Copy is ordinary `vmovupd`
+      stores, and only icx calls a `memcpy`. Why Copy is fast without
+      streaming stores is open; the tuned runs below measure it.
+    - **These are untuned figures, and the wrong ones to set beside
+      NVIDIA's.** Scale, Add and Triad with ordinary stores read each
+      destination line first, a transfer STREAM does not count, and none
+      of gcc, icx or nvc emits streaming stores for them from any flag
+      (`-qopt-streaming-stores=always`, `-Mnontemporal`, `-fast` change
+      nothing). So `stream` now builds a second binary through STREAM's
+      `TUNED` hook with streaming-store kernels (`stream_tuned.c`; nvc
+      needs the `vmovntpd` written as inline assembly, since it compiles
+      the intrinsic to an ordinary store), chosen by `STREAM_KERNELS` and
+      labelled `kernels=tuned`. `derecho-stream` runs both as variants.
+      Every app's optimization flags now come from `apps/<app>/flags`
+      (`apps/README.md`).
     - **Fixed on the way:** Open MPI 5 refused the 1x128 cell (exit 254,
       "bound to CPUs in more than one package"), and `pe=` admits no
       binding but core or hwt. `mpi_launch_flags` now leaves a rank wider

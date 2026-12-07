@@ -49,6 +49,9 @@ ARG APP_MARCH_FLAGS=""
 # architecture.  An app that builds device code applies it.
 ARG APP_GPU_ARCH_FLAGS=""
 
+# apps/lib/ is what every app's build.sh shares: flags.sh reads the app's
+# optimization flags (apps/<app>/flags) for the image's COMPILER_FAMILY.
+COPY apps/lib/ /container/apps-src/lib/
 COPY apps/${APP}/ /container/apps-src/${APP}/
 
 # HPCG_RUN=0 skips the recipe's own post-build run: the workflow smoke-tests the

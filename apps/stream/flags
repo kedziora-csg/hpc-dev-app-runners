@@ -1,0 +1,10 @@
+# stream's optimization flags, by COMPILER_FAMILY (see apps/lib/flags.sh).
+# The target (-march=/-tp=) and the OpenMP flag are added by build.sh.
+#
+# Checked 2026-12-07 by disassembling stream_mpi.c's kernels: no flag of
+# these compilers puts streaming stores into Scale, Add or Triad --
+# -qopt-streaming-stores=always (icx) and -Mnontemporal or -fast (nvc)
+# leave them as ordinary vmovupd stores.  So the standard binary is -O3
+# everywhere, and the streaming stores are in the tuned binary's kernels
+# (stream_tuned.c), not in a flag.
+default: -O3

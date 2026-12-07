@@ -24,14 +24,23 @@ source /container/extras/build_common.cfg \
 # the run rules' configuration; ranks per NUMA domain or per L3 are the same
 # binary under another placement.
 #
-# The array size is a compile-time define in both, so two sizes are built
-# and the contract's launch hook picks one:
-#   stream_mpi        STREAM_LARGE elements a array (default 1e9: 8 GiB,
-#                     24 GiB for the three), distributed over every rank of
-#                     the job.  Four times the L3 of up to 8 Derecho nodes.
-#   stream_mpi.smoke  STREAM_SMALL (default 4e6), for HPCRUN_SCALE=smoke.
-# The source is McCalpin's, unmodified, fetched and checked by sha256.
+# Four binaries, two kinds by two sizes; the contract's launch hook picks:
+#   stream_mpi           McCalpin's source, unmodified (fetched, sha256-checked)
+#   stream_mpi.tuned     the same with -DTUNED and stream_tuned.c's kernels in
+#                        place of its stubs: streaming stores, which no flag of
+#                        these compilers produces.  "Tuned STREAM" results.
+#   (each also .smoke)   STREAM_SMALL elements, for HPCRUN_SCALE=smoke
+# The array size is a compile-time define: STREAM_LARGE elements an array
+# (default 1e9: 8 GiB, 24 GiB for three, spread over every rank of the job;
+# four times the L3 of up to 8 Derecho nodes), STREAM_SMALL (4e6) for smoke.
+#
+# Compile flags: the optimization flags are apps/stream/flags, by
+# COMPILER_FAMILY (apps/lib/flags.sh); the target is APP_MARCH_FLAGS, from
+# the cluster's images.march; the OpenMP flag is probed.  The installed
+# app.yaml records the first two as built_with_flags and built_with_march.
 #-------------------------------------------------------------------------------
+source "${SCRIPTDIR}/../lib/flags.sh" \
+    || { echo "cannot source apps/lib/flags.sh -- build from the repository's apps/"; exit 1; }
 STREAM_VERSION="5.10-mpi1.8"
 STREAM_URL="${STREAM_URL:-https://www.cs.virginia.edu/stream/FTP/Code/Versions/stream_mpi.c}"
 STREAM_SHA256="${STREAM_SHA256:-2d1e0afd2f0906f510587fa4e297aca8b93cdc7516bd78e2b83f413694c2a9be}"
@@ -62,7 +71,10 @@ rm -f stream_ompprobe stream_ompprobe.c
 # The app image's target, not the base's (apps/Dockerfile): -march= for most
 # compilers, -tp= for nvhpc.
 MARCH_FLAGS="${APP_MARCH_FLAGS:-${MARCH_FLAGS}}"
+OPT_FLAGS="$(app_opt_flags "${SCRIPTDIR}/flags")" || exit 1
 echo "STREAM      : stream_mpi.c ${STREAM_VERSION}, ${STREAM_LARGE} and ${STREAM_SMALL} elements, NTIMES=${STREAM_NTIMES}"
+echo "compiler    : ${COMPILER_FAMILY:-unknown family}"
+echo "OPT_FLAGS   : ${OPT_FLAGS:-<none>}"
 echo "OpenMP flag : ${openmp_flag}"
 echo "MARCH_FLAGS : ${MARCH_FLAGS:-<unset, using compiler default>}"
 
@@ -70,22 +82,42 @@ curl --retry 3 --retry-delay 5 -sSfL -o stream_mpi.c "${STREAM_URL}"
 echo "${STREAM_SHA256}  stream_mpi.c" | sha256sum -c - \
     || { echo "stream_mpi.c is not the file this recipe was written against"; exit 1; }
 
-mkdir -p "${PREFIX}/bin"
-# -O3 and the target only.  No -ffast-math and no streaming-store flags: the
-# point is what each compiler makes of the plain kernels.
-for size in large small; do
-    case ${size} in
-        large) n="${STREAM_LARGE}"; exe="${PREFIX}/bin/stream_mpi" ;;
-        small) n="${STREAM_SMALL}"; exe="${PREFIX}/bin/stream_mpi.smoke" ;;
-    esac
-    ${MPICC} -O3 ${MARCH_FLAGS} ${openmp_flag} \
-        -DSTREAM_ARRAY_SIZE="${n}" -DNTIMES="${STREAM_NTIMES}" \
-        -o "${exe}" stream_mpi.c -lm
-    echo "built ${exe}"
+# The tuned source: McCalpin's TUNED hook, with stream_tuned.c in place of
+# the stub kernels.  Checked, so an upstream change cannot silently build
+# the stubs.
+awk -v inc="${SCRIPTDIR}/stream_tuned.c" '
+    /\/\* stubs for "tuned" versions of the kernels \*\// { print "#include \"" inc "\""; skip = 1; next }
+    /\/\* end of stubs for the "tuned" versions of the kernels \*\// { skip = 0; next }
+    !skip' stream_mpi.c > stream_mpi_tuned.c
+grep -q 'stream_tuned.c' stream_mpi_tuned.c && ! grep -q 'tuned_STREAM_Copy()$' stream_mpi_tuned.c \
+    || { echo "stream_mpi.c's TUNED stubs were not replaced -- did upstream change?"; exit 1; }
+
+mkdir -p "${PREFIX}/bin" "${INSTALL_ROOT}/bin"
+for kind in standard tuned; do
+    for size in large small; do
+        src=stream_mpi.c; name=stream_mpi; defs=""
+        [ ${kind} = tuned ] && { src=stream_mpi_tuned.c; name=stream_mpi.tuned; defs="-DTUNED"; }
+        n="${STREAM_LARGE}"
+        [ ${size} = small ] && { n="${STREAM_SMALL}"; name="${name}.smoke"; }
+        ${MPICC} ${OPT_FLAGS} ${MARCH_FLAGS} ${openmp_flag} ${defs} \
+            -DSTREAM_ARRAY_SIZE="${n}" -DNTIMES="${STREAM_NTIMES}" \
+            -o "${PREFIX}/bin/${name}" "${src}" -lm
+        ln -sf "${PREFIX}/bin/${name}" "${INSTALL_ROOT}/bin/${name}"
+        echo "built ${PREFIX}/bin/${name}"
+    done
 done
-mkdir -p "${INSTALL_ROOT}/bin"
-ln -sf "${PREFIX}/bin/stream_mpi"       "${INSTALL_ROOT}/bin/stream_mpi"
-ln -sf "${PREFIX}/bin/stream_mpi.smoke" "${INSTALL_ROOT}/bin/stream_mpi.smoke"
+# Say what the compiler made of it, and refuse a tuned binary without
+# streaming stores: it would be the standard kernels under the tuned label.
+if command -v objdump >/dev/null 2>&1; then
+    for b in stream_mpi stream_mpi.tuned; do
+        nt="$(objdump -d "${PREFIX}/bin/${b}" | grep -c 'vmovntpd' || true)"
+        echo "${b}: ${nt} vmovntpd"
+        [ "${b}" = stream_mpi.tuned ] && [ "${nt}" -eq 0 ] \
+            && { echo "stream_mpi.tuned has no streaming stores -- the compiler dropped them"; exit 1; }
+    done
+else
+    echo "no objdump: the tuned binary's streaming stores are not checked"
+fi
 
 app_src="${SCRIPTDIR}/app.d"
 [ -f "${app_src}/app.yaml" ] \
@@ -97,8 +129,8 @@ sed -i -e "s/@STREAM_VERSION@/${STREAM_VERSION}/g" \
        -e "s/@STREAM_LARGE@/${STREAM_LARGE}/g" \
        -e "s/@STREAM_SMALL@/${STREAM_SMALL}/g" "${app_dst}/app.yaml" "${app_dst}/prepare"
 chmod +x "${app_dst}/prepare" "${app_dst}/launch" "${app_dst}/extract"
-printf 'built_with_march: "%s"\n' "${MARCH_FLAGS:-compiler default}" >> "${app_dst}/app.yaml"
+app_record_flags "${app_dst}/app.yaml" "${MARCH_FLAGS}" "${OPT_FLAGS}"
 echo "installed app contract: ${app_dst}"
 
-rm -f "${STAGE_DIR}/stream_mpi.c"
+rm -f "${STAGE_DIR}/stream_mpi.c" "${STAGE_DIR}/stream_mpi_tuned.c"
 exit 0

@@ -1,0 +1,4 @@
+# heffte's speed3d driver: optimization flags by COMPILER_FAMILY (see
+# apps/lib/flags.sh).  The FFT work is in the base's HeFFTe and FFTW, so
+# these flags matter little; the target is added by build.sh.
+default: -O3

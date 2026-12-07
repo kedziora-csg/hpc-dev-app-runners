@@ -10,6 +10,14 @@
 rundir="${1:-${HPCRUN_RUNDIR:-.}}"
 cd "${rundir}" || exit 1
 
+# A misspelt STREAM_KERNELS would make launch fail and the runner fall back
+# to the standard binary, so refuse it here, where a decline says why.
+case "${STREAM_KERNELS:-standard}" in
+    standard|tuned) ;;
+    *) echo "stream: declined -- STREAM_KERNELS=${STREAM_KERNELS} is neither standard nor tuned"
+       exit 1 ;;
+esac
+
 # build.sh fills these in; the defaults are for the contract run uninstalled.
 large="@STREAM_LARGE@"; case "${large}" in @*) large=1000000000 ;; esac
 small="@STREAM_SMALL@"; case "${small}" in @*) small=4000000 ;; esac

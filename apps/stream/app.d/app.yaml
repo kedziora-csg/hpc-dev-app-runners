@@ -42,7 +42,12 @@ notes: |
   OMP_PROC_BIND/OMP_PLACES matter: 1 rank x every core a node is the run
   rules' configuration, and ranks per NUMA domain or L3 are placements.
 
-  Built from McCalpin's source unmodified, with -O3 and the target's flags.
-  Results are comparisons between toolchains and node types; published, they
-  are "STREAM, MPI version", as the license's rule 3 asks of any run that is
-  not a standard submission.
+  Two kinds of binary, chosen by STREAM_KERNELS (an experiment variant):
+  standard, McCalpin's source unmodified; and tuned, his TUNED hook filled
+  with streaming-store kernels (stream_tuned.c), because no flag of gcc, icx
+  or nvc puts streaming stores into Scale, Add or Triad, and without them
+  each store first reads its line (a transfer STREAM does not count).
+  extract reports kernels=standard|tuned.  Published, tuned results are
+  "tuned STREAM benchmark results" (license rule 3b); either kind is
+  "STREAM, MPI version".  The compile flags are built_with_flags and
+  built_with_march below.

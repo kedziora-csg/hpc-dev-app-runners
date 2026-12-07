@@ -8,10 +8,25 @@ apps/
   Dockerfile        one for every app: ARG APP, copies apps/${APP}/, runs build.sh
   matrix.py         a cluster's images: block -> the workflow's build matrix
   smoke.sh          one tiny run of an app through its contract, inside an image
+  lib/flags.sh      what every build.sh shares: an app's flags for the image's compiler
   <app>/
     build.sh        builds the app and installs app.d/ at /container/app.d/<app>/
+    flags           its optimization flags, one line per COMPILER_FAMILY
     app.d/          the app contract: app.yaml, and prepare/launch/extract hooks
 ```
+
+**Compile flags come from two places, by what they are about.** The target
+(`-march=znver3`, `-tp=zen3`) is a fact about a machine: the cluster's
+`images.march`, passed to `build.sh` as `APP_MARCH_FLAGS`. The optimization
+flags are a fact about an app and a compiler: `apps/<app>/flags`, one line per
+`COMPILER_FAMILY` (the base's contract: `gcc`, `oneapi`, `nvhpc`) with a
+`default:` line for the rest, read by `apps/lib/flags.sh`. Setting
+`APP_OPT_FLAGS` replaces the file's choice for one build, to try a flag
+without editing it. Every app's installed `app.yaml` ends with
+`built_with_march` and `built_with_flags`, so an image says how it was built.
+Check what a flag actually did in the binary (`objdump -d`), not only that the
+compiler accepted it: for STREAM, `-qopt-streaming-stores=always` and
+`-Mnontemporal` were accepted and changed nothing.
 
 **The base images** are
 [NCAR/hpc-dev-container-factory](https://github.com/NCAR/hpc-dev-container-factory)'s,
