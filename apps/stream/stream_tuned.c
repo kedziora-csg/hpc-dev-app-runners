@@ -15,11 +15,12 @@
  * to ask for streaming stores.  No intrinsics and no assembly: this repository
  * tests the compilers, so the request is made in the language and what each
  * compiler does with it is the result.  The clause is a hint a compiler may
- * ignore.  Checked 2026-12-08 in the leap znver3 images: icx 2026.1 emits
- * vmovntpd in Scale, Add and Triad, but only with -qopt-dynamic-align
- * (apps/stream/flags), and none in Copy; gcc 14 accepts the clause and emits
- * ordinary stores; nvc 26.5 rejects it.  build.sh counts vmovntpd in each
- * tuned kernel and records the counts in app.yaml (tuned_nt_stores), so a
+ * ignore.  Checked 2026-12-08 in the leap znver3 images: icx 2026.1 streams
+ * all four kernels (vmovntpd, vmovntps in Copy, movntsd at the loop ends),
+ * but only under -qopenmp and -qopt-dynamic-align (apps/stream/flags);
+ * gcc 14 accepts the clause and emits ordinary stores; nvc 26.5 rejects it.
+ * build.sh counts the non-temporal stores in each tuned kernel and records
+ * them in app.yaml (built_findings.tuned_nt_stores), so a
  * tuned result can be told apart from the standard kernels under another
  * name.
  *

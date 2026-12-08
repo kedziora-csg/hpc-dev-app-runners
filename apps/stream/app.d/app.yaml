@@ -49,7 +49,7 @@ notes: |
   and Triad first reads its line, a transfer STREAM does not count.  The
   clause is a hint, and whether the compiler took it is a result:
   built_findings below says whether it accepted the clause and how many
-  vmovntpd each tuned kernel got.  A tuned binary with none is the
+  non-temporal stores each tuned kernel got.  A tuned binary with none is the
   standard kernels under another label.  extract reports
   kernels=standard|tuned.  Published, tuned results are "tuned STREAM
   benchmark results" (license rule 3b); either kind is "STREAM, MPI

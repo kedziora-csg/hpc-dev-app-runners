@@ -30,7 +30,7 @@ source /container/extras/build_common.cfg \
 #                        place of its stubs: McCalpin's loops with OpenMP's
 #                        nontemporal clause, asking for streaming stores.
 #                        Whether a compiler honours it is the result: the
-#                        vmovntpd count of each kernel is recorded in app.yaml
+#                        non-temporal stores of each kernel are counted into app.yaml
 #                        as built_findings.  "Tuned STREAM" results.
 #   (each also .smoke)   STREAM_SMALL elements, for HPCRUN_SCALE=smoke
 # The array size is a compile-time define: STREAM_LARGE elements an array
@@ -138,7 +138,10 @@ for kind in standard tuned; do
         echo "built ${PREFIX}/bin/${name}"
     done
 done
-# What the compiler made of the request: vmovntpd in each tuned kernel,
+# What the compiler made of the request: the non-temporal store
+# instructions in each tuned kernel, in any form -- vmovntpd, but also
+# vmovntps (icx's Copy: a bit copy needs no double type) and movntsd for a
+# loop's scalar head and tail -- counted
 # counted in the functions named for it -- the compilers outline OpenMP
 # regions as tuned_STREAM_Copy.extracted, tuned_STREAM_Copy._omp_fn.0 and
 # the like -- and not in the whole binary, where a library memcpy has its
@@ -153,13 +156,13 @@ if command -v objdump >/dev/null 2>&1; then
             if (match($0, /tuned_STREAM_(Copy|Scale|Add|Triad)/))
                 fn = substr($0, RSTART + 13, RLENGTH - 13)
         }
-        fn != "" && /vmovntpd/ { n[fn]++ }
+        fn != "" && /[[:space:]]v?movnt/ { n[fn]++ }
         END { printf "copy=%d scale=%d add=%d triad=%d",
                      n["Copy"], n["Scale"], n["Add"], n["Triad"] }')"
 else
     echo "no objdump: the tuned kernels' streaming stores are not counted"
 fi
-echo "stream_mpi.tuned: nontemporal clause ${tuned_nontemporal}; vmovntpd by kernel ${tuned_nt_stores}"
+echo "stream_mpi.tuned: nontemporal clause ${tuned_nontemporal}; non-temporal stores by kernel ${tuned_nt_stores}"
 
 app_src="${SCRIPTDIR}/app.d"
 [ -f "${app_src}/app.yaml" ] \

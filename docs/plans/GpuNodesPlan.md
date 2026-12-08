@@ -1125,16 +1125,20 @@ McCalpin's own code on the CPU gives the closer comparison.
       `parallel for simd nontemporal(<dst>)` (OpenMP 5.0), and what each
       compiler does with the request is a result, recorded in the image's
       `app.yaml` as `built_findings` (clause accepted or rejected, and the
-      `vmovntpd` count of each kernel). `build.sh` no longer refuses a
+      non-temporal stores in each kernel). `build.sh` no longer refuses a
       tuned binary without streaming stores. Checked by building in the
       leap znver3 mpich images:
 
-      | compiler | clause | `vmovntpd` copy/scale/add/triad |
+      | compiler | clause | non-temporal stores, copy/scale/add/triad |
       |---|---|---|
-      | icx 2026.1, `-qopenmp -qopt-dynamic-align` | accepted | 0/1/1/1 |
+      | icx 2026.1, `-qopenmp -qopt-dynamic-align` | accepted | 3/3/3/3 (`vmovntpd`; `vmovntps` in Copy; `movntsd` at the loop ends) |
       | icx 2026.1, `-fopenmp`, or without `-qopt-dynamic-align` | accepted | 0/0/0/0 |
-      | gcc 14.3 | accepted, ignored | 0/0/0/0 |
+      | gcc 14.3 | accepted, ignored | 0/0/0/0 (its tuned Copy calls `memcpy`) |
       | nvc 26.5 | **rejected** (a compile error; built without it) | 0/0/0/0 |
+
+      The first images (app workflow run 48144055284) record icx's Copy
+      as 0: `build.sh` then counted only `vmovntpd`, and icx's Copy
+      streams with `vmovntps`. Counted in any form since.
 
       Two consequences for the build: the OpenMP probe now tries
       `-qopenmp` first, because icx also takes `-fopenmp`, under which
@@ -1146,8 +1150,36 @@ McCalpin's own code on the CPU gives the closer comparison.
       oneapi binary too (no `vmovntpd` in its kernels, but different
       peeling and OpenMP lowering), so the standard figures above are
       not from today's build. The intrinsic kernels' 327 GB/s stays the
-      reference for what the node gives with streaming stores; the next
-      `derecho-stream` sweep measures what each compiler gives.
+      reference for what the node gives with streaming stores.
+    - **The sweep with pragma kernels** (`derecho-stream`, jobs
+      8450255-60, `derecho-stream-pragma/`; 180 runs, all valid, every
+      placement ok). Median over both MPIs and the five placements, GB/s,
+      against the intrinsic sweep (jobs 8426025-30):
+
+      | compiler | kind | Copy | Scale | Add | Triad |
+      |---|---|---|---|---|---|
+      | icx | tuned, pragma | 328.5 | 328.5 | 326.7 | **326.9** |
+      | gcc | tuned, pragma | 323.8 | 210.1 | 232.9 | 234.1 |
+      | nvc | tuned, pragma | 323.3 | 210.1 | 232.8 | 233.9 |
+      | all | tuned, intrinsics | 328.4-328.7 | 328.5-328.6 | 326.7-326.9 | 326.8-327.0 |
+      | icx | standard, now | **208.0** | 207.1 | 233.1 | 234.2 |
+      | icx | standard, before | 323.0 | 209.8 | 232.7 | 233.9 |
+      | gcc, nvc | standard | 323.2-323.7 | 210.1-210.2 | 232.9-233.0 | 233.9-234.0 |
+
+      - **icx with the pragma matches the intrinsics** in every kernel, to
+        0.1%: the clause is enough, with the right flags.
+      - **gcc's and nvc's "tuned" are their standard kernels**, as their
+        builds recorded: within 0.2% of standard in every kernel.
+      - **icx's standard Copy fell from 323 to 208 GB/s, a regression
+        from `-qopenmp`.** Under `-fopenmp`, icx turned McCalpin's Copy into
+        a call to `_intel_fast_memcpy`, which streams; under `-qopenmp` it
+        compiles it as a loop of `vmovups` stores. 208 is what Copy would
+        report if each store first read its line (208 x 3/2 = 312 GB/s
+        moved), but that is a reading, not a measurement. Not seen in gcc or nvc,
+        whose standard Copy is also a loop of ordinary stores and still
+        gets 323 -- the open question above about why their Copy is fast.
+        Scale also fell 1.3%. Add and Triad are unchanged. HPCG's oneapi
+        images took the same `-qopenmp` change and are not yet measured.
     - **Fixed on the way:** Open MPI 5 refused the 1x128 cell (exit 254,
       "bound to CPUs in more than one package"), and `pe=` admits no
       binding but core or hwt. `mpi_launch_flags` now leaves a rank wider
