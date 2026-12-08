@@ -27,8 +27,11 @@ source /container/extras/build_common.cfg \
 # Four binaries, two kinds by two sizes; the contract's launch hook picks:
 #   stream_mpi           McCalpin's source, unmodified (fetched, sha256-checked)
 #   stream_mpi.tuned     the same with -DTUNED and stream_tuned.c's kernels in
-#                        place of its stubs: streaming stores, which no flag of
-#                        these compilers produces.  "Tuned STREAM" results.
+#                        place of its stubs: McCalpin's loops with OpenMP's
+#                        nontemporal clause, asking for streaming stores.
+#                        Whether a compiler honours it is the result: the
+#                        vmovntpd count of each kernel is recorded in app.yaml
+#                        as built_findings.  "Tuned STREAM" results.
 #   (each also .smoke)   STREAM_SMALL elements, for HPCRUN_SCALE=smoke
 # The array size is a compile-time define: STREAM_LARGE elements an array
 # (default 1e9: 8 GiB, 24 GiB for three, spread over every rank of the job;
@@ -52,15 +55,24 @@ PREFIX="${INSTALL_ROOT}/stream/${STREAM_VERSION}"
 MPICC="${MPICC:-mpicc}"
 command -v ${MPICC} >/dev/null 2>&1 || { echo "no ${MPICC} -- is this an MPI image?"; exit 1; }
 
-# The OpenMP flag by probing, as apps/hpcg/build.sh does: -fopenmp (gcc,
-# clang, and nvhpc as an alias), -mp (nvhpc), -qopenmp (Intel).
+# The OpenMP flag by probing, as apps/hpcg/build.sh does: -qopenmp (Intel),
+# -fopenmp (gcc, clang, and nvhpc as an alias), -mp (nvhpc).  -qopenmp goes
+# first because icx takes -fopenmp too, and compiles the directives
+# differently under it.  Both link the same runtime (libiomp5); the
+# difference is when the parallel region is outlined.  -fopenmp is clang's
+# front end, which outlines it before optimisation (.omp_outlined), so the
+# loop's simd clauses never reach Intel's vectorizer; -qopenmp adds
+# -fopenmp-late-outline, which keeps the loop in place through Intel's
+# optimiser and outlines it afterwards (.extracted).  Under -fopenmp, icx
+# 2026.1 ignores the nontemporal clause; under -qopenmp it honours it
+# (checked 2026-12-08).  gcc, clang and nvc refuse -qopenmp outright.
 mkdir -p "${STAGE_DIR}" && cd "${STAGE_DIR}"
 openmp_flag=""
 cat > stream_ompprobe.c <<'EOF'
 #include <omp.h>
 int main (void) { return omp_get_max_threads () > 0 ? 0 : 1; }
 EOF
-for flag in -fopenmp -mp -qopenmp; do
+for flag in -qopenmp -fopenmp -mp; do
     if ${MPICC} ${flag} -o stream_ompprobe stream_ompprobe.c >/dev/null 2>&1; then
         openmp_flag="${flag}"; break
     fi
@@ -92,11 +104,31 @@ awk -v inc="${SCRIPTDIR}/stream_tuned.c" '
 grep -q 'stream_tuned.c' stream_mpi_tuned.c && ! grep -q 'tuned_STREAM_Copy()$' stream_mpi_tuned.c \
     || { echo "stream_mpi.c's TUNED stubs were not replaced -- did upstream change?"; exit 1; }
 
+# Does the compiler take OpenMP's nontemporal clause?  One that rejects it
+# (nvc 26.5) builds the tuned kernels without it, and app.yaml says so: that
+# is a finding about the compiler, not a reason to have no image.
+tuned_nontemporal=accepted
+nt_defs=""
+cat > stream_ntprobe.c <<'EOF'
+void f (double *restrict d, const double *restrict s, long n)
+{
+    long j;
+#pragma omp parallel for simd nontemporal(d)
+    for (j = 0; j < n; j++) d[j] = s[j];
+}
+EOF
+if ! ${MPICC} ${OPT_FLAGS} ${MARCH_FLAGS} ${openmp_flag} -c -o stream_ntprobe.o stream_ntprobe.c; then
+    tuned_nontemporal=rejected
+    nt_defs="-DSTREAM_NO_NONTEMPORAL"
+    echo "the compiler rejects OpenMP's nontemporal clause: tuned kernels built without it"
+fi
+rm -f stream_ntprobe.c stream_ntprobe.o
+
 mkdir -p "${PREFIX}/bin" "${INSTALL_ROOT}/bin"
 for kind in standard tuned; do
     for size in large small; do
         src=stream_mpi.c; name=stream_mpi; defs=""
-        [ ${kind} = tuned ] && { src=stream_mpi_tuned.c; name=stream_mpi.tuned; defs="-DTUNED"; }
+        [ ${kind} = tuned ] && { src=stream_mpi_tuned.c; name=stream_mpi.tuned; defs="-DTUNED ${nt_defs}"; }
         n="${STREAM_LARGE}"
         [ ${size} = small ] && { n="${STREAM_SMALL}"; name="${name}.smoke"; }
         ${MPICC} ${OPT_FLAGS} ${MARCH_FLAGS} ${openmp_flag} ${defs} \
@@ -106,18 +138,28 @@ for kind in standard tuned; do
         echo "built ${PREFIX}/bin/${name}"
     done
 done
-# Say what the compiler made of it, and refuse a tuned binary without
-# streaming stores: it would be the standard kernels under the tuned label.
+# What the compiler made of the request: vmovntpd in each tuned kernel,
+# counted in the functions named for it -- the compilers outline OpenMP
+# regions as tuned_STREAM_Copy.extracted, tuned_STREAM_Copy._omp_fn.0 and
+# the like -- and not in the whole binary, where a library memcpy has its
+# own (icx's __intel_avx_rep_memcpy does).  Recorded, not enforced: a tuned
+# binary with none is the standard kernels under the tuned label, and the
+# record is how a result says so.
+tuned_nt_stores="unchecked"
 if command -v objdump >/dev/null 2>&1; then
-    for b in stream_mpi stream_mpi.tuned; do
-        nt="$(objdump -d "${PREFIX}/bin/${b}" | grep -c 'vmovntpd' || true)"
-        echo "${b}: ${nt} vmovntpd"
-        [ "${b}" = stream_mpi.tuned ] && [ "${nt}" -eq 0 ] \
-            && { echo "stream_mpi.tuned has no streaming stores -- the compiler dropped them"; exit 1; }
-    done
+    tuned_nt_stores="$(objdump -d "${PREFIX}/bin/stream_mpi.tuned" | awk '
+        /^[0-9a-f]+ <.*>:$/ {
+            fn = ""
+            if (match($0, /tuned_STREAM_(Copy|Scale|Add|Triad)/))
+                fn = substr($0, RSTART + 13, RLENGTH - 13)
+        }
+        fn != "" && /vmovntpd/ { n[fn]++ }
+        END { printf "copy=%d scale=%d add=%d triad=%d",
+                     n["Copy"], n["Scale"], n["Add"], n["Triad"] }')"
 else
-    echo "no objdump: the tuned binary's streaming stores are not checked"
+    echo "no objdump: the tuned kernels' streaming stores are not counted"
 fi
+echo "stream_mpi.tuned: nontemporal clause ${tuned_nontemporal}; vmovntpd by kernel ${tuned_nt_stores}"
 
 app_src="${SCRIPTDIR}/app.d"
 [ -f "${app_src}/app.yaml" ] \
@@ -130,6 +172,8 @@ sed -i -e "s/@STREAM_VERSION@/${STREAM_VERSION}/g" \
        -e "s/@STREAM_SMALL@/${STREAM_SMALL}/g" "${app_dst}/app.yaml" "${app_dst}/prepare"
 chmod +x "${app_dst}/prepare" "${app_dst}/launch" "${app_dst}/extract"
 app_record_flags "${app_dst}/app.yaml" "${MARCH_FLAGS}" "${OPT_FLAGS}"
+printf 'built_findings:\n  tuned_nontemporal: %s\n  tuned_nt_stores: "%s"\n' \
+    "${tuned_nontemporal}" "${tuned_nt_stores}" >> "${app_dst}/app.yaml"
 echo "installed app contract: ${app_dst}"
 
 rm -f "${STAGE_DIR}/stream_mpi.c" "${STAGE_DIR}/stream_mpi_tuned.c"

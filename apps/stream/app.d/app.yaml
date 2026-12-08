@@ -44,10 +44,14 @@ notes: |
 
   Two kinds of binary, chosen by STREAM_KERNELS (an experiment variant):
   standard, McCalpin's source unmodified; and tuned, his TUNED hook filled
-  with streaming-store kernels (stream_tuned.c), because no flag of gcc, icx
-  or nvc puts streaming stores into Scale, Add or Triad, and without them
-  each store first reads its line (a transfer STREAM does not count).
-  extract reports kernels=standard|tuned.  Published, tuned results are
-  "tuned STREAM benchmark results" (license rule 3b); either kind is
-  "STREAM, MPI version".  The compile flags are built_with_flags and
-  built_with_march below.
+  with his own loops plus OpenMP's nontemporal clause (stream_tuned.c),
+  which asks for streaming stores: without them each store in Scale, Add
+  and Triad first reads its line, a transfer STREAM does not count.  The
+  clause is a hint, and whether the compiler took it is a result:
+  built_findings below says whether it accepted the clause and how many
+  vmovntpd each tuned kernel got.  A tuned binary with none is the
+  standard kernels under another label.  extract reports
+  kernels=standard|tuned.  Published, tuned results are "tuned STREAM
+  benchmark results" (license rule 3b); either kind is "STREAM, MPI
+  version".  The compile flags are built_with_flags and built_with_march
+  below.

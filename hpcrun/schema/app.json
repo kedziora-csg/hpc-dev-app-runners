@@ -30,6 +30,17 @@
       "type": "string",
       "description": "Not written by hand: the optimization flags an app's build.sh compiled with -- its apps/<app>/flags line for the image's COMPILER_FAMILY, or APP_OPT_FLAGS -- appended beside built_with_march (apps/lib/flags.sh)."
     },
+    "built_findings": {
+      "type": "object",
+      "description": "Not written by hand: what an app's build.sh found out about the binary it made -- that the compiler rejected a directive, how many streaming stores a kernel got -- appended to the installed copy so a result can be read against it. Names and values are the app's own; the runner keeps them with the results and does not interpret them.",
+      "patternProperties": {
+        "^[a-z][a-z0-9_]*$": {
+          "type": ["string", "integer", "boolean"],
+          "description": "One finding, named by the app: a word, a count or a yes/no."
+        }
+      },
+      "additionalProperties": false
+    },
     "primary_fom": {
       "type": "string",
       "description": "Which figure of merit decides a comparison. Must name a key in figures_of_merit. Read host-side by hpcrun/collect, from the app.yaml copied into the results directory."

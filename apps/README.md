@@ -26,7 +26,9 @@ without editing it. Every app's installed `app.yaml` ends with
 `built_with_march` and `built_with_flags`, so an image says how it was built.
 Check what a flag actually did in the binary (`objdump -d`), not only that the
 compiler accepted it: for STREAM, `-qopt-streaming-stores=always` and
-`-Mnontemporal` were accepted and changed nothing.
+`-Mnontemporal` were accepted and changed nothing. An app may append what its
+build found to `built_findings` (STREAM: whether the compiler took OpenMP's
+`nontemporal` clause, and the `vmovntpd` each tuned kernel got).
 
 **The base images** are
 [NCAR/hpc-dev-container-factory](https://github.com/NCAR/hpc-dev-container-factory)'s,

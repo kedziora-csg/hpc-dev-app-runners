@@ -24,8 +24,10 @@ v="$(sed -n 's/^Total Aggregate Memory per array = \([0-9.]*\) MiB.*/\1/p' app.o
 v="$(sed -n 's/^Number of Threads counted for rank 0 = \([0-9]*\).*/\1/p' app.out | head -1)"
 [ -n "${v}" ] && echo "threads_counted=${v}"
 
-# Which kernels ran: McCalpin's, or the streaming-store ones of the tuned
-# binary, whose results STREAM's license wants labelled "tuned".
+# Which kernels ran: McCalpin's, or the tuned binary's (his loops with
+# OpenMP's nontemporal clause), whose results STREAM's license wants
+# labelled "tuned".  Whether the compiler gave them streaming stores is in
+# the image's app.yaml, built_findings.
 echo "kernels=${STREAM_KERNELS:-standard}"
 
 # STREAM checks its own arrays.  Any "Failed Validation" line outweighs a

@@ -148,6 +148,7 @@ What an application must declare so the runner can drive it without knowing whic
 | --- | --- | --- | --- | --- |
 | `app` | string | yes | matches `/^[a-z0-9][a-z0-9_-]*$/` | The name the runner is asked for. Must match the app.d directory. |
 | `binary` | string |  |  | Absolute path inside the image. Required unless there is a launch hook, which may pick a different executable and add flags. |
+| [`built_findings`](#appbuilt_findings) | object |  | no other keys | Not written by hand: what an app's build.sh found out about the binary it made -- that the compiler rejected a directive, how many streaming stores a kernel got -- appended to the installed copy so a result can be read against it. Names and values are the app's own; the runner keeps them with the results and does not interpret them. |
 | `built_with_flags` | string |  |  | Not written by hand: the optimization flags an app's build.sh compiled with -- its apps/<app>/flags line for the image's COMPILER_FAMILY, or APP_OPT_FLAGS -- appended beside built_with_march (apps/lib/flags.sh). |
 | `built_with_march` | string |  |  | Not written by hand: an app's build.sh appends the -march= (or -tp=) flags it compiled with to the installed copy, so the image's contract says what tuning its binary has. |
 | [`figures_of_merit`](#appfigures_of_merit) | object |  | no other keys | Ramble's noun, on purpose. Every key that extract may print, plus wall_s which the runner always provides. |
@@ -156,6 +157,14 @@ What an application must declare so the runner can drive it without knowing whic
 | [`requires`](#apprequires) | object |  | no other keys |  |
 | [`success_criteria`](#appsuccess_criteria) | object |  | no other keys |  |
 | `version` | string |  |  | Recorded in every result row. A @PLACEHOLDER@ is substituted by build_<app>.sh at install time. |
+
+#### `app.built_findings`
+
+Not written by hand: what an app's build.sh found out about the binary it made -- that the compiler rejected a directive, how many streaming stores a kernel got -- appended to the installed copy so a result can be read against it. Names and values are the app's own; the runner keeps them with the results and does not interpret them.
+
+| key | type | required | constraints | meaning |
+| --- | --- | --- | --- | --- |
+| `<name>` | string, integer or boolean |  | key matches `/^[a-z][a-z0-9_]*$/` | One finding, named by the app: a word, a count or a yes/no. |
 
 #### `app.figures_of_merit`
 

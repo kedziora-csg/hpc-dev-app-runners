@@ -1118,6 +1118,36 @@ McCalpin's own code on the CPU gives the closer comparison.
       binary inside the image: 235.4-235.5. The tuned binary in the same
       job: 327.0-327.1. Derecho has no AOCC, whose `-fnt-store` is how
       untuned Milan results usually get streaming stores; CCE rejects it.
+    - **Tuned kernels by pragma, not intrinsics, 2026-12-08.** The
+      repository tests compilers, not the hardware, so the tuned binary
+      now asks for streaming stores the portable way:
+      `stream_tuned.c` is McCalpin's stubs with
+      `parallel for simd nontemporal(<dst>)` (OpenMP 5.0), and what each
+      compiler does with the request is a result, recorded in the image's
+      `app.yaml` as `built_findings` (clause accepted or rejected, and the
+      `vmovntpd` count of each kernel). `build.sh` no longer refuses a
+      tuned binary without streaming stores. Checked by building in the
+      leap znver3 mpich images:
+
+      | compiler | clause | `vmovntpd` copy/scale/add/triad |
+      |---|---|---|
+      | icx 2026.1, `-qopenmp -qopt-dynamic-align` | accepted | 0/1/1/1 |
+      | icx 2026.1, `-fopenmp`, or without `-qopt-dynamic-align` | accepted | 0/0/0/0 |
+      | gcc 14.3 | accepted, ignored | 0/0/0/0 |
+      | nvc 26.5 | **rejected** (a compile error; built without it) | 0/0/0/0 |
+
+      Two consequences for the build: the OpenMP probe now tries
+      `-qopenmp` first, because icx also takes `-fopenmp`, under which
+      clang's front end outlines the parallel region before Intel's
+      optimiser sees the loop (`.omp_outlined`), and the clause is lost;
+      `-qopenmp` adds `-fopenmp-late-outline` and keeps it (`.extracted`).
+      Both link the same runtime, `libiomp5`. And `apps/stream/flags`
+      gives oneapi `-O3 -qopt-dynamic-align`. Both change the **standard**
+      oneapi binary too (no `vmovntpd` in its kernels, but different
+      peeling and OpenMP lowering), so the standard figures above are
+      not from today's build. The intrinsic kernels' 327 GB/s stays the
+      reference for what the node gives with streaming stores; the next
+      `derecho-stream` sweep measures what each compiler gives.
     - **Fixed on the way:** Open MPI 5 refused the 1x128 cell (exit 254,
       "bound to CPUs in more than one package"), and `pe=` admits no
       binding but core or hwt. `mpi_launch_flags` now leaves a rank wider

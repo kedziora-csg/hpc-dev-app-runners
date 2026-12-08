@@ -4,7 +4,7 @@
 #
 # The array size is compiled in, so the scale picks the binary; and
 # STREAM_KERNELS picks McCalpin's kernels (standard, the default) or the
-# streaming-store ones (tuned) -- an experiment's variants.
+# ones that ask for streaming stores (tuned) -- an experiment's variants.
 #-------------------------------------------------------------------------------
 exe=/container/bin/stream_mpi
 case "${STREAM_KERNELS:-standard}" in

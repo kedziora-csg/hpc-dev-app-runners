@@ -35,9 +35,11 @@ placements:
 omp_variants:
   - {name: percore, OMP_PROC_BIND: close, OMP_PLACES: cores}
 
-# McCalpin's kernels, and the same kernels with streaming stores (no flag
-# of gcc, icx or nvc produces those; apps/stream/stream_tuned.c).  Tuned
-# results are labelled kernels=tuned, as STREAM's license asks.
+# McCalpin's kernels, and the same kernels asking for streaming stores
+# through OpenMP's nontemporal clause (apps/stream/stream_tuned.c).  Which
+# compilers honour it is the point: each image's app.yaml says, under
+# built_findings.  Tuned results are labelled kernels=tuned, as STREAM's
+# license asks.
 variants:
   - {name: standard, env: {STREAM_KERNELS: standard}}
   - {name: tuned,    env: {STREAM_KERNELS: tuned}}

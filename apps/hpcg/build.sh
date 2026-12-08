@@ -70,8 +70,14 @@ which ${MPICXX} >/dev/null 2>&1 \
 #-------------------------------------------------------------------------------
 # Probe for the OpenMP flag rather than switching on COMPILER_FAMILY: the same
 # approach as build_report-placement.sh, and it keeps working if COMPILER_FAMILY
-# is unset or a new family appears.  -fopenmp (gcc/clang/aocc, and nvhpc as an
-# alias), -mp (nvhpc native), -qopenmp (Intel classic spelling).
+# is unset or a new family appears.  -qopenmp (Intel), -fopenmp (gcc/clang/aocc,
+# and nvhpc as an alias), -mp (nvhpc native).  -qopenmp goes first because icx
+# takes -fopenmp too and compiles the directives differently under it: the
+# same runtime (libiomp5), but clang's front end outlines each parallel region
+# before Intel's optimiser sees the loop, so its simd clauses are lost.
+# -qopenmp adds -fopenmp-late-outline.  See apps/stream/build.sh, where it
+# decides whether a nontemporal clause is honoured.  gcc, clang and nvc
+# refuse -qopenmp outright.
 #-------------------------------------------------------------------------------
 openmp_flag=""
 mkdir -p ${STAGE_DIR}
@@ -80,7 +86,7 @@ cat <<'EOF' > ${probe}
 #include <omp.h>
 int main () { return omp_get_max_threads () > 0 ? 0 : 1; }
 EOF
-for flag in -fopenmp -mp -qopenmp; do
+for flag in -qopenmp -fopenmp -mp; do
     if ${MPICXX} ${flag} -o ${probe}.exe ${probe} >/dev/null 2>&1; then
         openmp_flag="${flag}"
         break
