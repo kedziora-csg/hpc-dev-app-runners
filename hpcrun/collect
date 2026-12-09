@@ -2,7 +2,7 @@
 """collect -- turn results.jsonl files into something you can read.
 
     collect [ROOT ...] [--format table|csv|json] [--best] [--emit-profile]
-            [--include-failed] [--per-run]
+            [--include-failed] [--per-run] [--summary] [--excel]
 
 ROOT defaults to the current directory, which is where a job writes its
 results unless HPCRUN_RESULTS_ROOT says otherwise.  Every results.jsonl at or
@@ -56,6 +56,21 @@ print them as one BUILD column, in that order, when any row has them, so two
 images that differ only in their flags are told apart without opening each
 app.yaml.  --format csv gives each its own column; --format json keeps them
 as `_built`.  built_with_defines, one entry a binary, stays in the app.yaml.
+
+CSV: EVERY RUN, OR ONE ROW A CELL
+------------------------------------------------------------------------------
+--format csv writes one row per run.  --summary makes it one row per cell
+instead: how many of its runs are comparable, and for each numeric figure
+the mean, standard deviation, min, median and max over those runs (a text
+figure -- which kernels, which backend -- is its value, or `mixed`).  The
+mean is there because a spreadsheet wants one; the table and --best still
+rank on the median, for the reason above.
+
+--excel is for a CSV a spreadsheet opens.  Excel reads a cell that starts
+with -, +, = or @ as a formula, quoted or not -- `-O3 -qopenmp` becomes
+#NAME?.  --excel writes such a text cell as ="-O3 -qopenmp", which Excel
+shows as the text itself.  Numbers are left alone.  Without --excel the CSV
+is plain, for pandas, R or awk.
 
 --EMIT-PROFILE CLOSES THE LOOP
 ------------------------------------------------------------------------------
@@ -405,7 +420,27 @@ def print_table(rows, metrics, show_all):
         print("read of the .sif off GPFS.  Prefer the app's own timer there.")
 
 
-def print_csv(rows, metrics):
+def excel_safe(value):
+    """A text cell Excel would read as a formula, as a formula giving the
+    text: ="-O3 -qopenmp".  Quoting the field does not help -- Excel takes
+    the quotes off first.  Numbers, including negative ones, stay numbers."""
+    if not isinstance(value, str) or value[:1] not in ("-", "+", "=", "@"):
+        return value
+    try:
+        float(value)
+        return value
+    except ValueError:
+        return '="%s"' % value.replace('"', '""')
+
+
+def _writer(excel):
+    writer = csv.writer(sys.stdout)
+    if not excel:
+        return writer.writerow
+    return lambda cells: writer.writerow([excel_safe(c) for c in cells])
+
+
+def print_csv(rows, metrics, excel=False):
     fields = ["job", "timestamp", "site", "cluster", "subcluster", "job_id", "nodes",
               "image.sif", "image.digest", "image.compiler", "image.mpi",
               "app.name", "app.version",
@@ -418,8 +453,8 @@ def print_csv(rows, metrics):
     fields += list(BUILT_KEYS)
     fields += ["comparable", "excluded_because"]
 
-    writer = csv.writer(sys.stdout)
-    writer.writerow(fields)
+    writerow = _writer(excel)
+    writerow(fields)
     for row in rows:
         why = excluded_because(row)
         out = []
@@ -436,7 +471,61 @@ def print_csv(rows, metrics):
                 out.append(";".join(get(row, field, []) or []))
             else:
                 out.append(get(row, field))
-        writer.writerow(out)
+        writerow(out)
+
+
+SUMMARY_FIELDS = ["job", "image.sif", "image.compiler", "image.mpi",
+                  "app.name", "app.version", "nodes",
+                  "placement.name", "placement.ranks_per_node", "placement.threads",
+                  "placement.omp_variant", "variant.name", "placement.verdict"]
+SUMMARY_STATS = ("mean", "sd", "min", "median", "max")
+
+
+def _summary(values):
+    """mean, sd (sample), min, median, max of numbers; sd empty for one."""
+    values = sorted(values)
+    n = len(values)
+    mean = sum(values) / n
+    sd = (sum((v - mean) ** 2 for v in values) / (n - 1)) ** 0.5 if n > 1 else ""
+    mid = n // 2
+    median = values[mid] if n % 2 else (values[mid - 1] + values[mid]) / 2.0
+    # Computed values to 6 significant digits, as the table prints them:
+    # 7629.4, not 7629.399999999999.  min and max are measurements, as is.
+    tidy = lambda x: x if x == "" else float("%.6g" % x)
+    return [tidy(mean), tidy(sd), values[0], tidy(median), values[-1]]
+
+
+def print_csv_summary(rows, metrics, excel=False):
+    """One row per cell: its runs' statistics over the comparable ones."""
+    figures = metrics + ["wall_s"]
+
+    def value(row, m):
+        return get(row, "wall_s" if m == "wall_s" else "metrics." + m, None)
+
+    numeric = {m for m in figures
+               if any(isinstance(value(r, m), (int, float))
+                      and not isinstance(value(r, m), bool) for r in rows)}
+    header = list(SUMMARY_FIELDS) + list(BUILT_KEYS) + ["n", "n_excluded", "excluded_because"]
+    for m in figures:
+        header += ["%s_%s" % (m, s) for s in SUMMARY_STATS] if m in numeric else [m]
+
+    writerow = _writer(excel)
+    writerow(header)
+    for _key, pool in group_cells(rows):
+        good = [r for r in pool if excluded_because(r) is None]
+        reasons = sorted({excluded_because(r) for r in pool} - {None})
+        out = [pool[0]["_job"] if f == "job" else get(pool[0], f) for f in SUMMARY_FIELDS]
+        out += [(pool[0].get("_built") or {}).get(k, "") for k in BUILT_KEYS]
+        out += [len(good), len(pool) - len(good), "; ".join(reasons)]
+        for m in figures:
+            if m in numeric:
+                nums = [v for v in (value(r, m) for r in good)
+                        if isinstance(v, (int, float)) and not isinstance(v, bool)]
+                out += _summary(nums) if nums else [""] * len(SUMMARY_STATS)
+            else:
+                texts = {str(value(r, m)) for r in good} - {"", "None"}
+                out.append(texts.pop() if len(texts) == 1 else ("mixed" if texts else ""))
+        writerow(out)
 
 
 def rank_cells(pool, metric, better):
@@ -572,10 +661,18 @@ def main():
     ap.add_argument("--per-run", action="store_true",
                     help="one line per run rather than one per cell; the default "
                          "collapses an experiment's repeats: to their median")
+    ap.add_argument("--summary", action="store_true",
+                    help="with --format csv: one row per cell, with the mean, sd, "
+                         "min, median and max of each figure over its comparable runs")
+    ap.add_argument("--excel", action="store_true",
+                    help="with --format csv: write a text cell starting with - + = @ "
+                         "(-O3 -qopenmp) as =\"...\", so Excel does not read it as a formula")
     ap.add_argument("--emit-profile", action="store_true",
                     help="print the winner as a profiles: block for the "
                          "experiment file, and nothing else")
     args = ap.parse_args()
+    if (args.summary or args.excel) and args.format != "csv":
+        ap.error("--summary and --excel go with --format csv")
 
     roots = args.roots or [DEFAULT_ROOT]
     paths = find_result_files(roots)
@@ -605,8 +702,10 @@ def main():
     if args.format == "json":
         json.dump(rows, sys.stdout, indent=2, sort_keys=True)
         sys.stdout.write("\n")
+    elif args.format == "csv" and args.summary:
+        print_csv_summary(rows, metrics, excel=args.excel)
     elif args.format == "csv":
-        print_csv(rows, metrics)
+        print_csv(rows, metrics, excel=args.excel)
     elif args.per_run or not repeated(rows):
         print_table(rows, metrics, show_all=True)
     else:

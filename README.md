@@ -69,6 +69,7 @@ make check-images                        # is every .sif current against the reg
 apptainer exec leap-gcc14-mpich.sif /container/extras/check_base_contract.sh --published
 cd $SCRATCH/runs && submit derecho-hpcg --account <PROJECT>
 collect ./derecho-hpcg --best
+collect ./derecho-hpcg --format csv --summary --excel > hpcg.csv   # a row a cell, for a spreadsheet
 ```
 
 [sites/ncar/README.md](sites/ncar/README.md) is the operator's guide for

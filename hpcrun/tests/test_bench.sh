@@ -1451,6 +1451,26 @@ printf 'built_with_march: "-march=znver3"\nbuilt_with_flags: "-O3"\nbuilt_with_o
     && ok "--format csv has a built_with_* column each" \
     || bad "--format csv lacks built_with_openmp"
 
+# --summary: one CSV row a cell, with the mean over its comparable runs
+# (85.0, 85.9, 84.6 -> mean 85.1667, median 85).
+./collect "${TMP}/res" --format csv --summary 2>/dev/null | python3 -c '
+import csv, sys
+r = {x["placement.name"]: x for x in csv.DictReader(sys.stdin)}
+p = r["pureMPI"]
+sys.exit(not (len(r) == 2 and p["n"] == "3" and p["gflops_mean"] == "85.1667"
+              and p["gflops_median"] == "85.0" and p["gflops_min"] == "84.6"))' \
+    && ok "--summary gives one CSV row a cell, with mean, median and min" \
+    || bad "--summary is wrong" "$(./collect "${TMP}/res" --format csv --summary 2>&1 | head -3)"
+# --excel: a text cell starting with - is a formula giving the text.
+./collect "${TMP}/res" --format csv --excel 2>/dev/null | python3 -c '
+import csv, sys
+r = list(csv.DictReader(sys.stdin))[0]
+sys.exit(not (r["built_with_flags"] == "=\"-O3\"" and float(r["metrics.gflops"]) > 0))' \
+    && ok "--excel writes -O3 as =\"-O3\" and leaves numbers alone" \
+    || bad "--excel did not guard the flags" "$(./collect "${TMP}/res" --format csv --excel 2>&1 | head -2)"
+./collect "${TMP}/res" --summary >/dev/null 2>&1
+want "--summary without --format csv is a usage error" 2 "$?"
+
 # Two variants of one placement are two cells, and the table names them.
 mkdir -p "${TMP}/vres/j1"
 python3 - "${TMP}/vres/j1/results.jsonl" <<'PY'
