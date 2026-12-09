@@ -53,5 +53,5 @@ notes: |
   standard kernels under another label.  extract reports
   kernels=standard|tuned.  Published, tuned results are "tuned STREAM
   benchmark results" (license rule 3b); either kind is "STREAM, MPI
-  version".  The compile flags are built_with_flags and built_with_march
-  below.
+  version".  The compile flags are built_with_flags, built_with_march and
+  built_with_openmp below, and each binary's -D defines built_with_defines.

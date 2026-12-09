@@ -40,7 +40,8 @@ source /container/extras/build_common.cfg \
 # Compile flags: the optimization flags are apps/stream/flags, by
 # COMPILER_FAMILY (apps/lib/flags.sh); the target is APP_MARCH_FLAGS, from
 # the cluster's images.march; the OpenMP flag is probed.  The installed
-# app.yaml records the first two as built_with_flags and built_with_march.
+# app.yaml records them as built_with_flags, built_with_march and
+# built_with_openmp, and each binary's -D defines as built_with_defines.
 #-------------------------------------------------------------------------------
 source "${SCRIPTDIR}/../lib/flags.sh" \
     || { echo "cannot source apps/lib/flags.sh -- build from the repository's apps/"; exit 1; }
@@ -125,15 +126,17 @@ fi
 rm -f stream_ntprobe.c stream_ntprobe.o
 
 mkdir -p "${PREFIX}/bin" "${INSTALL_ROOT}/bin"
+defines_record=()
 for kind in standard tuned; do
     for size in large small; do
         src=stream_mpi.c; name=stream_mpi; defs=""
-        [ ${kind} = tuned ] && { src=stream_mpi_tuned.c; name=stream_mpi.tuned; defs="-DTUNED ${nt_defs}"; }
+        [ ${kind} = tuned ] && { src=stream_mpi_tuned.c; name=stream_mpi.tuned; defs="-DTUNED${nt_defs:+ ${nt_defs}}"; }
         n="${STREAM_LARGE}"
         [ ${size} = small ] && { n="${STREAM_SMALL}"; name="${name}.smoke"; }
+        defs="${defs:+${defs} }-DSTREAM_ARRAY_SIZE=${n} -DNTIMES=${STREAM_NTIMES}"
         ${MPICC} ${OPT_FLAGS} ${MARCH_FLAGS} ${openmp_flag} ${defs} \
-            -DSTREAM_ARRAY_SIZE="${n}" -DNTIMES="${STREAM_NTIMES}" \
             -o "${PREFIX}/bin/${name}" "${src}" -lm
+        defines_record+=("${name}=${defs}")
         ln -sf "${PREFIX}/bin/${name}" "${INSTALL_ROOT}/bin/${name}"
         echo "built ${PREFIX}/bin/${name}"
     done
@@ -174,7 +177,8 @@ sed -i -e "s/@STREAM_VERSION@/${STREAM_VERSION}/g" \
        -e "s/@STREAM_LARGE@/${STREAM_LARGE}/g" \
        -e "s/@STREAM_SMALL@/${STREAM_SMALL}/g" "${app_dst}/app.yaml" "${app_dst}/prepare"
 chmod +x "${app_dst}/prepare" "${app_dst}/launch" "${app_dst}/extract"
-app_record_flags "${app_dst}/app.yaml" "${MARCH_FLAGS}" "${OPT_FLAGS}"
+app_record_flags "${app_dst}/app.yaml" "${MARCH_FLAGS}" "${OPT_FLAGS}" "${openmp_flag}"
+app_record_defines "${app_dst}/app.yaml" "${defines_record[@]}"
 printf 'built_findings:\n  tuned_nontemporal: %s\n  tuned_nt_stores: "%s"\n' \
     "${tuned_nontemporal}" "${tuned_nt_stores}" >> "${app_dst}/app.yaml"
 echo "installed app contract: ${app_dst}"

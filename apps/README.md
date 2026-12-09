@@ -23,7 +23,12 @@ flags are a fact about an app and a compiler: `apps/<app>/flags`, one line per
 `default:` line for the rest, read by `apps/lib/flags.sh`. Setting
 `APP_OPT_FLAGS` replaces the file's choice for one build, to try a flag
 without editing it. Every app's installed `app.yaml` ends with
-`built_with_march` and `built_with_flags`, so an image says how it was built.
+`built_with_march` and `built_with_flags`, so an image says how it was built;
+an OpenMP app adds the flag it probed, `built_with_openmp` (under icx,
+`-qopenmp` and `-fopenmp` compile the same directives differently), and an app
+whose binaries differ by `-D` defines records them, `built_with_defines`.
+Every results directory keeps a copy, and `hpcrun/collect` prints them as a
+BUILD column.
 Check what a flag actually did in the binary (`objdump -d`), not only that the
 compiler accepted it: for STREAM, `-qopt-streaming-stores=always` and
 `-Mnontemporal` were accepted and changed nothing. An app may append what its
@@ -93,7 +98,12 @@ skipped: host software ... is not here`.
 `hpcdev.compiler`, `hpcdev.mpi`, `hpcdev.target` and `hpcdev.march`, and
 on a GPU base `hpcdev.gpu`, `hpcdev.gpu_target` and `hpcdev.gpu_arch`. `apptainer
 build` carries them into the `.sif`, and hpcrun's launcher reads the compiler
-and MPI family from them before it falls back to the file name.
+and MPI family from them before it falls back to the file name. The version
+and `hpcdev.app.yaml.sha256` come from the *installed* `app.yaml`, which the
+workflow reads from a first, local build: its version filled in, its
+`built_with_*` lines appended, and the same file every results directory
+keeps, so the hash changes when the flags do. A job keeps all of an image's
+labels as `labels.txt` in its results directory.
 
 **Trying a change without CI.** `build.sh` runs inside any base `.sif`:
 

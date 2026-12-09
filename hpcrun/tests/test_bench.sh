@@ -1424,6 +1424,22 @@ want "--per-run keeps every run" 6 \
     && ok "--best ranks on the median, not the mean or a single sample" \
     || bad "--best median is wrong" "$(./collect "${TMP}/res" --best 2>/dev/null | grep gflops)"
 
+# How each image was built, from the app.yaml beside its rows.
+./collect "${TMP}/res" 2>/dev/null | head -1 | grep -q BUILD \
+    && bad "collect shows a BUILD column with no built_with_* to show" \
+    || ok "collect shows no BUILD column when no app.yaml has built_with_*"
+printf 'built_with_march: "-march=znver3"\nbuilt_with_flags: "-O3"\nbuilt_with_openmp: "-qopenmp"\n' \
+    >> "${TMP}/res/j1/app.yaml"
+./collect "${TMP}/res" 2>/dev/null | sed -n 3p | grep -q -- '-O3 -qopenmp -march=znver3' \
+    && ok "collect shows each row's flags, OpenMP flag and target as BUILD" \
+    || bad "collect does not show BUILD" "$(./collect "${TMP}/res" 2>/dev/null)"
+./collect "${TMP}/res" --per-run 2>/dev/null | head -1 | grep -q BUILD \
+    && ok "--per-run shows BUILD too" || bad "--per-run has no BUILD column"
+./collect "${TMP}/res" --format csv 2>/dev/null \
+    | python3 -c 'import csv,sys; r=list(csv.DictReader(sys.stdin)); sys.exit(r[0]["built_with_openmp"] != "-qopenmp")' \
+    && ok "--format csv has a built_with_* column each" \
+    || bad "--format csv lacks built_with_openmp"
+
 # Two variants of one placement are two cells, and the table names them.
 mkdir -p "${TMP}/vres/j1"
 python3 - "${TMP}/vres/j1/results.jsonl" <<'PY'

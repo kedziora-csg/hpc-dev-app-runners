@@ -21,7 +21,9 @@
 #
 # APP_OPT_FLAGS, when set, replaces the file's choice for one build: the way
 # to try a flag without editing the file.  Whatever is used, a build.sh
-# records it in the installed app.yaml as built_with_flags.
+# records it in the installed app.yaml as built_with_flags, beside the
+# target (built_with_march), the OpenMP flag it probed (built_with_openmp)
+# and, for an app that compiles with -D defines, those (built_with_defines).
 #-------------------------------------------------------------------------------
 
 # app_opt_flags <flags-file> -- print the flags for ${COMPILER_FAMILY}.
@@ -48,9 +50,25 @@ app_opt_flags () {
         }' "${file}"
 }
 
-# app_record_flags <app.yaml> <march> <opt> -- the provenance lines every
-# app's installed contract ends with.
+# app_record_flags <app.yaml> <march> <opt> [<openmp>] -- the provenance
+# lines every app's installed contract ends with.  built_with_openmp only for
+# an app that compiles with OpenMP: under icx, -qopenmp and -fopenmp compile
+# the same directives differently, so the flag is part of what was built.
 app_record_flags () {
     printf 'built_with_march: "%s"\n' "${2:-compiler default}" >> "$1"
     printf 'built_with_flags: "%s"\n' "$3" >> "$1"
+    [ -z "${4:-}" ] || printf 'built_with_openmp: "%s"\n' "$4" >> "$1"
+}
+
+# app_record_defines <app.yaml> <binary>=<defines> ... -- the -D defines each
+# binary was compiled with, as built_with_defines, one key a binary (its file
+# name).  For an app whose binaries differ by them -- STREAM's array size, its
+# TUNED kernels -- they are what tells two binaries of one image apart.
+app_record_defines () {
+    local yaml="$1" pair; shift
+    [ $# -gt 0 ] || return 0
+    printf 'built_with_defines:\n' >> "${yaml}"
+    for pair in "$@"; do
+        printf '  %s: "%s"\n' "${pair%%=*}" "${pair#*=}" >> "${yaml}"
+    done
 }

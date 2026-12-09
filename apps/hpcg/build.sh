@@ -254,7 +254,7 @@ chmod +x "${app_dst}/prepare" "${app_dst}/extract"
 # no longer describe the app.  The runner copies app.yaml into every results
 # directory, so this makes each row say what it measured -- otherwise two rows
 # differing by 30% could be AVX2 versus SSE2 and nothing would record it.
-app_record_flags "${app_dst}/app.yaml" "${MARCH_FLAGS}" "${OPT_FLAGS}"
+app_record_flags "${app_dst}/app.yaml" "${MARCH_FLAGS}" "${OPT_FLAGS}" "${openmp_flag}"
 echo "installed app contract: ${app_dst} (march: ${MARCH_FLAGS:-compiler default})"
 
 echo && echo "installed:" && ls -l ${HPCG_INSTALL_DIR}/bin/

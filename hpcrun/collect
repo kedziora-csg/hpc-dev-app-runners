@@ -48,6 +48,15 @@ a difference between two configurations means anything.
 
 --per-run shows every row instead of the grouped table.
 
+HOW EACH IMAGE WAS BUILT
+------------------------------------------------------------------------------
+The app.yaml beside the rows ends with what its image's build.sh compiled
+with: built_with_flags, built_with_openmp and built_with_march.  The tables
+print them as one BUILD column, in that order, when any row has them, so two
+images that differ only in their flags are told apart without opening each
+app.yaml.  --format csv gives each its own column; --format json keeps them
+as `_built`.  built_with_defines, one entry a binary, stays in the app.yaml.
+
 --EMIT-PROFILE CLOSES THE LOOP
 ------------------------------------------------------------------------------
 The point of a sweep is a configuration you then run.  --emit-profile writes the
@@ -78,18 +87,22 @@ def find_result_files(roots):
     return sorted(set(found))
 
 
+BUILT_KEYS = ("built_with_flags", "built_with_openmp", "built_with_march")
+
+
 def load_app_yaml(path):
-    """Read primary_fom and each metric's direction from an app.yaml.
+    """Read primary_fom, each metric's direction, and the built_with_* lines.
 
     app_resolve copies app.yaml into the results directory beside the rows it
     describes, so a results directory carries its own answer to "which number
     decides" -- no image, no config file, no knowledge of the app here.
 
-    Deliberately a small reader, not a YAML parser: it wants two shapes, the
-    top-level `primary_fom: name` and the `better: higher|lower` inside
-    figures_of_merit. Anything it does not understand is simply not used.
+    Deliberately a small reader, not a YAML parser: it wants three shapes, the
+    top-level `primary_fom: name` and `built_with_*: "flags"` scalars and the
+    `better: higher|lower` inside figures_of_merit. Anything it does not
+    understand is simply not used.
     """
-    fom, better = None, {}
+    fom, better, built = None, {}, {}
     try:
         with open(path) as fh:
             in_foms = False
@@ -97,6 +110,9 @@ def load_app_yaml(path):
                 stripped = line.strip()
                 if stripped.startswith("primary_fom:"):
                     fom = stripped.split(":", 1)[1].strip().strip("\"'")
+                elif line.split(":", 1)[0] in BUILT_KEYS:
+                    key, value = line.split(":", 1)
+                    built[key] = value.strip().strip("\"'")
                 elif line.startswith("figures_of_merit:"):
                     in_foms = True
                 elif in_foms and line[:1] not in (" ", "\t"):
@@ -109,7 +125,14 @@ def load_app_yaml(path):
                         better[name] = "higher"
     except OSError:
         pass
-    return fom, better
+    return fom, better, built
+
+
+def build_line(row):
+    """BUILD: the flags, OpenMP flag and target the row's binary was built
+    with, from its app.yaml; empty for a results directory without one."""
+    built = row.get("_built") or {}
+    return " ".join(built[k] for k in BUILT_KEYS if built.get(k))
 
 
 def load_rows(paths):
@@ -121,7 +144,7 @@ def load_rows(paths):
     rows, damaged = [], []
     for path in paths:
         job = os.path.basename(os.path.dirname(path))
-        fom, better = load_app_yaml(os.path.join(os.path.dirname(path), "app.yaml"))
+        fom, better, built = load_app_yaml(os.path.join(os.path.dirname(path), "app.yaml"))
         with open(path) as fh:
             for lineno, line in enumerate(fh, 1):
                 line = line.strip()
@@ -134,7 +157,7 @@ def load_rows(paths):
                     continue
                 row["_job"] = job
                 row["_path"] = path
-                row["_fom"], row["_better"] = fom, better
+                row["_fom"], row["_better"], row["_built"] = fom, better, built
                 rows.append(row)
     return rows, damaged
 
@@ -257,6 +280,8 @@ def print_grouped_table(rows, metrics):
         cols.append((metric.upper() + "~",
                      (lambda m: lambda k, p: _cell_value(
                          [r for r in p if excluded_because(r) is None], m))(metric)))
+    if any(build_line(r) for r in rows):
+        cols.append(("BUILD", lambda k, p: build_line(p[0])))
     cols += [
         ("BIND", lambda k, p: get(p[0], "placement.verdict")),
         ("NOTE", lambda k, p: _group_note(p)),
@@ -324,6 +349,8 @@ def print_table(rows, metrics, show_all):
             return "EXCLUDED: " + why
         return ", ".join(get(row, "placement.rules", []) or [])
 
+    if any(build_line(r) for r in rows):
+        cols.append(("BUILD", build_line))
     cols += [
         ("BIND", lambda r: get(r, "placement.verdict")),
         ("NOTE", note),
@@ -365,6 +392,7 @@ def print_csv(rows, metrics):
               "placement.omp_variant", "variant.name",
               "repeat", "repeats", "warm", "wall_s", "exit", "valid"]
     fields += ["metrics." + m for m in metrics]
+    fields += list(BUILT_KEYS)
     fields += ["comparable", "excluded_because"]
 
     writer = csv.writer(sys.stdout)
@@ -379,6 +407,8 @@ def print_csv(rows, metrics):
                 out.append(why is None)
             elif field == "excluded_because":
                 out.append(why or "")
+            elif field in BUILT_KEYS:
+                out.append((row.get("_built") or {}).get(field, ""))
             elif field == "placement.rules":
                 out.append(";".join(get(row, field, []) or []))
             else:

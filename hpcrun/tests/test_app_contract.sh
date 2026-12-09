@@ -387,6 +387,23 @@ printf 'oneapi: -O2\n' > "${ff}"
 COMPILER_FAMILY=gcc app_opt_flags "${ff}" >/dev/null 2>&1 \
     && bad "flags: no line and no default should fail the build" \
     || ok "flags: no line and no default fails the build"
+# What a build appends to the installed app.yaml, the shape the schema takes.
+iy="${TMP}/installed-app.yaml"
+sed 's/@[A-Z_]*@/1/g' "${ROOT}/apps/stream/app.d/app.yaml" > "${iy}"
+app_record_flags "${iy}" "-march=znver3" "-O3 -qopt-dynamic-align" "-qopenmp"
+app_record_defines "${iy}" "stream_mpi=-DSTREAM_ARRAY_SIZE=4 -DNTIMES=20" \
+                           "stream_mpi.tuned=-DTUNED -DSTREAM_ARRAY_SIZE=4 -DNTIMES=20"
+want "flags: built_with_openmp is recorded" 'built_with_openmp: "-qopenmp"' \
+     "$(grep '^built_with_openmp:' "${iy}")"
+want "flags: each binary's defines are recorded" '  stream_mpi.tuned: "-DTUNED -DSTREAM_ARRAY_SIZE=4 -DNTIMES=20"' \
+     "$(grep 'stream_mpi.tuned:' "${iy}")"
+"${ROOT}/hpcrun/validate" --app "${iy}" >/dev/null 2>&1 \
+    && ok "flags: an installed app.yaml with built_with_* validates" \
+    || bad "flags: the recorded lines fail hpcrun/schema/app.json" "$("${ROOT}/hpcrun/validate" --app "${iy}" 2>&1)"
+app_record_flags "${TMP}/no-omp.yaml" "" "-O2"
+grep -q built_with_openmp "${TMP}/no-omp.yaml" \
+    && bad "flags: an app without OpenMP got a built_with_openmp line" \
+    || ok "flags: no OpenMP flag, no built_with_openmp line"
 for f in "${ROOT}"/apps/*/build.sh; do
     a="$(basename "$(dirname "${f}")")"
     [ -f "${ROOT}/apps/${a}/flags" ] && ok "flags: ${a} has a flags file" || bad "flags: ${a} has no apps/${a}/flags"
