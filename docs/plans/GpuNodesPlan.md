@@ -1191,6 +1191,25 @@ McCalpin's own code on the CPU gives the closer comparison.
       placements and by 2% in pureMPI. gcc14 + mpich pureMPI was erratic
       (54.0, 67.2, 82.2 in successive runs, every other cell within 1%)
       -- cause unknown, not yet rerun; read nothing into it.
+    - **The PR #13 images, run end to end, 2026-12-09** (images from app
+      workflow run 48387183840 for STREAM and 48401872136 for HPCG and
+      HeFFTe, both at `85bff14`; results in `2026-12-pr-13-test/`).
+      `derecho-stream` (jobs 8465507-12, 1 node, 180 runs),
+      `derecho-hpcg` (jobs 8465516-21, 2 nodes, 54 runs) and `derecho-simd`
+      (job 8465514, 1 node, 9 runs): every run comparable, every
+      placement ok. Each results directory has `labels.txt`, and
+      `collect` shows the BUILD column from `app.yaml`'s `built_with_*`.
+      - STREAM repeats the table above to 0.6%: icx tuned Triad 326.7-327.2
+        GB/s against 233.8-234.6 standard; gcc's and nvc's tuned within
+        0.2% of their standard, as their 0 non-temporal stores say; icx's
+        standard Copy 207.9-208.6, the `-qopenmp` regression, unchanged.
+      - HPCG repeats `derecho-hpcg-qopenmp/` within 2.1% in every cell
+        (median GFLOPS; oneapi within 0.6%), and gcc14 + mpich pureMPI,
+        erratic there (median 67.2), is steady: 85.89, 85.91, 85.87. The
+        earlier spread was that job's, not the image's.
+      - `derecho-simd`'s three FFTW builds are within 0.2% of each other
+        (0.1795-0.1799 s, 100.7-100.9 GFLOP/s): the avx512 build dispatches
+        to its AVX2 codelets on Zen 3 and loses nothing.
     - **Where these results are.** Every results directory named in
       this step (`derecho-stream*/`, `derecho-hpcg-qopenmp/`) is under
       `/glade/derecho/scratch/kedziora/hpc-dev-app-runners-results/2026-12-stream/`,
