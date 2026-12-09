@@ -1,0 +1,5 @@
+# hpcg's optimization flags, by COMPILER_FAMILY (see apps/lib/flags.sh).
+# The target (-march=/-tp=) and the OpenMP flag are added by build.sh.
+# -O3 and nothing riskier: upstream's -ffast-math means different things to
+# different compilers and can perturb HPCG's own validation.
+default: -O3

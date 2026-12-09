@@ -1,0 +1,4 @@
+# blas's probe driver: optimization flags by COMPILER_FAMILY (see
+# apps/lib/flags.sh).  The arithmetic is OpenBLAS's (or MKL's) kernels, not
+# the driver's, so these flags matter little; the target is added by build.sh.
+default: -O2

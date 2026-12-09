@@ -1,7 +1,8 @@
 # Plan: GPU node types, starting with Derecho's A100 nodes (phase 5c)
 
 Status: **proposed 2026-10-30. Steps 1 and 2 done, step 3 mostly done
-(2026-11-09); steps 4 and 5 not started.** Step 0 ran the same day
+(2026-11-09). Step 4: `stream` on the CPU nodes done and measured
+(2026-12-08); `nvstream`, `nvhpl` and `hpl` next, then step 5.** Step 0 ran the same day
 on `deg0051` (job 8018411), and its results are under step 0 below. The CUDA
 path works from inside the image. Each rank's GPU must be chosen by NUMA
 domain, not by local rank. GPU-aware Cray MPICH works through the ABI shim,
@@ -1043,6 +1044,184 @@ McCalpin's own code on the CPU gives the closer comparison.
     rules' configuration. Ranks on several NUMA domains are a variant.
   - Figures: `copy_gbs`, `scale_gbs`, `add_gbs`, `triad_gbs` (primary), and
     `valid=` from the solution check.
+- **`stream` as written, 2026-12-04** (`apps/stream/`, not yet built in CI
+  or run on a compute node). Two changes from the sketch above:
+  - **`stream_mpi.c`, McCalpin's MPI version** (revision 1.8, the 5.10
+    kernels), not `stream.c`. hpcrun runs every cell under the MPI launcher,
+    and `stream.c` as N ranks is N unsynchronised copies writing into one
+    `app.out`. `stream_mpi.c` spreads each array over every rank, puts a
+    barrier around each kernel, and rank 0 reports the aggregate, so the
+    `numa`, `ccd` and `pureMPI` placements are the same binary. The source
+    is unmodified and checked by sha256.
+  - **Two compiled sizes, not one sized at run time.** The size is a define
+    in both versions, and patching it into a run-time value would make the
+    code a variant. `build.sh` builds `stream_mpi` at 1e9 elements an array
+    (8 GiB; 24 GiB for three, spread over the job's nodes: 4x the L3 of up
+    to 8 Derecho nodes) and `stream_mpi.smoke` at 4e6. `launch` picks by
+    `HPCRUN_SCALE`, and `prepare` declines a cell whose share does not fit
+    in 90% of `HPCRUN_MEM_PER_NODE_MB`.
+  - Smoke runs in the gcc14, nvhpc and oneapi mpich images on a login node:
+    built, validated, all four figures extracted. `hpcrun/experiments/derecho-stream.yaml`
+    sweeps 1x128, 2x64, 8x16, 16x8 and 128x1 on one node.
+  - **First results, 2026-12-04** (app workflow run 47439271301; jobs
+    8396701-06, and 8396870-72 for the openmpi images after the fix
+    below; one node, 7.6 GiB arrays, 3 repeats a cell, every cell valid):
+    - **Triad 233.5-234.2 GB/s in every cell**, whatever the compiler, MPI
+      or split of the 128 cores: a 0.3% spread. Add 232.5-233.6, Scale
+      209.7-210.5.
+    - **Copy 322-325 GB/s, 40% above Triad.** First explained here as each
+      compiler turning Copy into a streaming-store `memcpy`. Wrong for gcc
+      and nvc (2026-12-07, `objdump`): their Copy is ordinary `vmovupd`
+      stores, and only icx calls a `memcpy`. Why Copy is fast without
+      streaming stores is open; the tuned runs below measure it.
+    - **These are untuned figures, and the wrong ones to set beside
+      NVIDIA's.** Scale, Add and Triad with ordinary stores read each
+      destination line first, a transfer STREAM does not count, and none
+      of gcc, icx or nvc emits streaming stores for them from any flag
+      (`-qopt-streaming-stores=always`, `-Mnontemporal`, `-fast` change
+      nothing). So `stream` now builds a second binary through STREAM's
+      `TUNED` hook with streaming-store kernels (`stream_tuned.c`; nvc
+      needs the `vmovntpd` written as inline assembly, since it compiles
+      the intrinsic to an ordinary store), chosen by `STREAM_KERNELS` and
+      labelled `kernels=tuned`. `derecho-stream` runs both as variants.
+      Every app's optimization flags now come from `apps/<app>/flags`
+      (`apps/README.md`).
+    - **Flags against the tuned kernels, measured, 2026-12-07** (jobs
+      8425868 and 8425910, outside hpcrun: one node, 1 x 128, one thread a
+      core, two runs each, every run valid; `derecho-stream-flags/`).
+      Triad, GB/s:
+
+      | build | gcc 14.3 | icx 2026.1 | nvc 26.5 |
+      |---|---|---|---|
+      | `stream.c`, 2^28 elements, `-O3 -march/-tp -fopenmp`, `-mcmodel` | 235.8 | 236.4 | -- |
+      | + `-fprefetch-loop-arrays` / `-qopt-streaming-stores=always` / `-fast` | 235.6 | 235.1-236.2 | 237.4 |
+      | `stream_mpi.c -O3` | 234.5 | 234.5 | 234.0 |
+      | + the same flags, or `-qopt-prefetch=3`, `-Mnontemporal` | 234.5 | 234.3 | 234.2 |
+      | `stream_mpi.c`, tuned kernels | **327.2** | **327.0** | **327.0** |
+
+      No flag put a `vmovntpd` into any binary, on either source. The
+      `-mcmodel=large` that `stream.c`'s static arrays need is `medium` for
+      nvc, which rejects `large`.
+    - **The sweep, standard and tuned** (`derecho-stream`, jobs
+      8426025-30; 6 images x 5 placements x 2 kernel kinds, 3 repeats,
+      180 runs, all valid, every placement ok). Median Triad by cell:
+      standard 233.5-234.4 GB/s, tuned 326.6-327.2 GB/s, so +40% in every
+      image and placement. Tuned Copy 328.2-328.7, Scale 328.2-328.7, Add
+      326.4-327.0. Placement changes nothing: 2 x 64 (`socket`) is within
+      0.1% of 1 x 128 and of 128 x 1. **The CPU node's figure for the
+      comparison is Triad 327 GB/s, tuned** -- 80% of its 409.6 GB/s
+      peak; Copy's 324 GB/s with ordinary stores was already near it.
+    - **Not the container** (job 8426570, `derecho-stream-baremetal/`,
+      one node, 1 x 128, THP `always`). Derecho's own compilers, unmodified
+      `stream.c`, no container, Triad: gcc 14.3 235.5-235.9, icx 2025.3
+      (`-qopt-streaming-stores=always`) 235.7, CCE 19 236.1-236.2, nvc 26.1
+      (`-fast`) 237.5-237.6 GB/s, none with a `vmovntpd`. The same gcc
+      binary inside the image: 235.4-235.5. The tuned binary in the same
+      job: 327.0-327.1. Derecho has no AOCC, whose `-fnt-store` is how
+      untuned Milan results usually get streaming stores; CCE rejects it.
+    - **Tuned kernels by pragma, not intrinsics, 2026-12-08.** The
+      repository tests compilers, not the hardware, so the tuned binary
+      now asks for streaming stores the portable way:
+      `stream_tuned.c` is McCalpin's stubs with
+      `parallel for simd nontemporal(<dst>)` (OpenMP 5.0), and what each
+      compiler does with the request is a result, recorded in the image's
+      `app.yaml` as `built_findings` (clause accepted or rejected, and the
+      non-temporal stores in each kernel). `build.sh` no longer refuses a
+      tuned binary without streaming stores. Checked by building in the
+      leap znver3 mpich images:
+
+      | compiler | clause | non-temporal stores, copy/scale/add/triad |
+      |---|---|---|
+      | icx 2026.1, `-qopenmp -qopt-dynamic-align` | accepted | 3/3/3/3 (`vmovntpd`; `vmovntps` in Copy; `movntsd` at the loop ends) |
+      | icx 2026.1, `-fopenmp`, or without `-qopt-dynamic-align` | accepted | 0/0/0/0 |
+      | gcc 14.3 | accepted, ignored | 0/0/0/0 (its tuned Copy calls `memcpy`) |
+      | nvc 26.5 | **rejected** (a compile error; built without it) | 0/0/0/0 |
+
+      The first images (app workflow run 48144055284) record icx's Copy
+      as 0: `build.sh` then counted only `vmovntpd`, and icx's Copy
+      streams with `vmovntps`. Counted in any form since.
+
+      Two consequences for the build: the OpenMP probe now tries
+      `-qopenmp` first, because icx also takes `-fopenmp`, under which
+      clang's front end outlines the parallel region before Intel's
+      optimiser sees the loop (`.omp_outlined`), and the clause is lost;
+      `-qopenmp` adds `-fopenmp-late-outline` and keeps it (`.extracted`).
+      Both link the same runtime, `libiomp5`. And `apps/stream/flags`
+      gives oneapi `-O3 -qopt-dynamic-align`. Both change the **standard**
+      oneapi binary too (no `vmovntpd` in its kernels, but different
+      peeling and OpenMP lowering), so the standard figures above are
+      not from today's build. The intrinsic kernels' 327 GB/s stays the
+      reference for what the node gives with streaming stores.
+    - **The sweep with pragma kernels** (`derecho-stream`, jobs
+      8450255-60, `derecho-stream-pragma/`; 180 runs, all valid, every
+      placement ok). Median over both MPIs and the five placements, GB/s,
+      against the intrinsic sweep (jobs 8426025-30):
+
+      | compiler | kind | Copy | Scale | Add | Triad |
+      |---|---|---|---|---|---|
+      | icx | tuned, pragma | 328.5 | 328.5 | 326.7 | **326.9** |
+      | gcc | tuned, pragma | 323.8 | 210.1 | 232.9 | 234.1 |
+      | nvc | tuned, pragma | 323.3 | 210.1 | 232.8 | 233.9 |
+      | all | tuned, intrinsics | 328.4-328.7 | 328.5-328.6 | 326.7-326.9 | 326.8-327.0 |
+      | icx | standard, now | **208.0** | 207.1 | 233.1 | 234.2 |
+      | icx | standard, before | 323.0 | 209.8 | 232.7 | 233.9 |
+      | gcc, nvc | standard | 323.2-323.7 | 210.1-210.2 | 232.9-233.0 | 233.9-234.0 |
+
+      - **icx with the pragma matches the intrinsics** in every kernel, to
+        0.1%: the clause is enough, with the right flags.
+      - **gcc's and nvc's "tuned" are their standard kernels**, as their
+        builds recorded: within 0.2% of standard in every kernel.
+      - **icx's standard Copy fell from 323 to 208 GB/s, a regression
+        from `-qopenmp`.** Under `-fopenmp`, icx turned McCalpin's Copy into
+        a call to `_intel_fast_memcpy`, which streams; under `-qopenmp` it
+        compiles it as a loop of `vmovups` stores. 208 is what Copy would
+        report if each store first read its line (208 x 3/2 = 312 GB/s
+        moved), but that is a reading, not a measurement. Not seen in gcc or nvc,
+        whose standard Copy is also a loop of ordinary stores and still
+        gets 323 -- the open question above about why their Copy is fast.
+        Scale also fell 1.3%. Add and Triad are unchanged.
+    - **HPCG under `-qopenmp`** (`derecho-hpcg`, jobs 8451369-74,
+      `derecho-hpcg-qopenmp/`; 2 nodes, 54 runs, all valid, every
+      placement ok). HPCG's probe took the same change. oneapi + mpich
+      against its 2026-09-30 run (`-fopenmp`, an older base image), median
+      GFLOPS: pureMPI 85.90 -> 86.18, ccd 73.37 -> 73.42, numa 43.35 ->
+      43.52 -- within the repeats' spread, so no effect. HPCG has no loop
+      icx turns into `memcpy`. Across the sweep, oneapi leads by 1.5% at
+      ccd and 2-5% at numa; mpich beats openmpi by 6-10% in the threaded
+      placements and by 2% in pureMPI. gcc14 + mpich pureMPI was erratic
+      (54.0, 67.2, 82.2 in successive runs, every other cell within 1%)
+      -- cause unknown, not yet rerun; read nothing into it.
+    - **The PR #13 images, run end to end, 2026-12-09** (images from app
+      workflow run 48387183840 for STREAM and 48401872136 for HPCG and
+      HeFFTe, both at `85bff14`; results in `2026-12-pr-13-test/`).
+      `derecho-stream` (jobs 8465507-12, 1 node, 180 runs),
+      `derecho-hpcg` (jobs 8465516-21, 2 nodes, 54 runs) and `derecho-simd`
+      (job 8465514, 1 node, 9 runs): every run comparable, every
+      placement ok. Each results directory has `labels.txt`, and
+      `collect` shows the BUILD column from `app.yaml`'s `built_with_*`.
+      - STREAM repeats the table above to 0.6%: icx tuned Triad 326.7-327.2
+        GB/s against 233.8-234.6 standard; gcc's and nvc's tuned within
+        0.2% of their standard, as their 0 non-temporal stores say; icx's
+        standard Copy 207.9-208.6, the `-qopenmp` regression, unchanged.
+      - HPCG repeats `derecho-hpcg-qopenmp/` within 2.1% in every cell
+        (median GFLOPS; oneapi within 0.6%), and gcc14 + mpich pureMPI,
+        erratic there (median 67.2), is steady: 85.89, 85.91, 85.87. The
+        earlier spread was that job's, not the image's.
+      - `derecho-simd`'s three FFTW builds are within 0.2% of each other
+        (0.1795-0.1799 s, 100.7-100.9 GFLOP/s): the avx512 build dispatches
+        to its AVX2 codelets on Zen 3 and loses nothing.
+    - **Where these results are.** Every results directory named in
+      this step (`derecho-stream*/`, `derecho-hpcg-qopenmp/`) is under
+      `/glade/derecho/scratch/kedziora/hpc-dev-app-runners-results/2026-12-stream/`,
+      outside the repository; their `job.json` still records the path they
+      were written to. New runs set `HPCRUN_RESULTS_ROOT` to keep them out.
+    - **Fixed on the way:** Open MPI 5 refused the 1x128 cell (exit 254,
+      "bound to CPUs in more than one package"), and `pe=` admits no
+      binding but core or hwt. `mpi_launch_flags` now leaves a rank wider
+      than a socket unbound (`--map-by ppr:1:node --bind-to none`), and
+      OpenMP pins its threads; the placement check passes it. And
+      `collect --best` ranks only the figures an app declares, not every
+      number it prints (`threads_counted`, `array_mib`).
 - **`nvstream` (A100 nodes): NVIDIA-STREAM 26.2.0** (`stream_test`, from the
   archive, D8).
   - It is not MPI. Each rank runs one copy on the GPU the runner gave it, and

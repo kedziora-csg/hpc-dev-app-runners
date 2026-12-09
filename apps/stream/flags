@@ -1,0 +1,17 @@
+# stream's optimization flags, by COMPILER_FAMILY (see apps/lib/flags.sh).
+# The target (-march=/-tp=) and the OpenMP flag are added by build.sh.
+# The same flags build both kinds, so standard and tuned differ only in the
+# source: tuned adds OpenMP's nontemporal clause (stream_tuned.c).
+#
+# Checked 2026-12-07 by disassembling stream_mpi.c's kernels: no flag of
+# these compilers puts streaming stores into McCalpin's Scale, Add or Triad
+# -- -qopt-streaming-stores=always (icx) and -Mnontemporal or -fast (nvc)
+# leave them as ordinary vmovupd stores.
+#
+# Checked 2026-12-08: icx honours the nontemporal clause only with
+# -qopt-dynamic-align, which peels each loop to an aligned start (the arrays
+# are posix_memalign'ed, but through pointers icx cannot see).  Without it,
+# no vmovntpd; -qopt-streaming-stores=always adds nothing.  In the standard
+# kernels it changes the peeling and nothing else -- still no vmovntpd.
+default: -O3
+oneapi:  -O3 -qopt-dynamic-align

@@ -1,0 +1,42 @@
+#!/bin/bash
+#-------------------------------------------------------------------------------
+# stream/prepare <rundir> -- decline a cell whose arrays do not fit.
+#
+# STREAM takes no input file; its size is compiled in (see app.yaml).  What
+# a cell can get wrong is memory: the three arrays are spread over every
+# rank, so each node holds 3 x 8 bytes x elements / nodes, and a job that
+# cannot hold that should be a skipped cell, not an OOM kill.
+#-------------------------------------------------------------------------------
+rundir="${1:-${HPCRUN_RUNDIR:-.}}"
+cd "${rundir}" || exit 1
+
+# A misspelt STREAM_KERNELS would make launch fail and the runner fall back
+# to the standard binary, so refuse it here, where a decline says why.
+case "${STREAM_KERNELS:-standard}" in
+    standard|tuned) ;;
+    *) echo "stream: declined -- STREAM_KERNELS=${STREAM_KERNELS} is neither standard nor tuned"
+       exit 1 ;;
+esac
+
+# build.sh fills these in; the defaults are for the contract run uninstalled.
+large="@STREAM_LARGE@"; case "${large}" in @*) large=1000000000 ;; esac
+small="@STREAM_SMALL@"; case "${small}" in @*) small=4000000 ;; esac
+case "${HPCRUN_SCALE:-node}" in
+    smoke) n="${small}" ;;
+    *)     n="${large}" ;;
+esac
+
+nodes="${HPCRUN_NODES:-1}"; [ "${nodes}" -ge 1 ] 2>/dev/null || nodes=1
+need_mb=$(( 3 * 8 * n / nodes / 1048576 ))
+echo "stream: ${n} elements an array, ${need_mb} MiB a node over ${nodes} node(s)"
+
+# Unknown memory is not a reason to decline.  Leave a tenth for the OS, the
+# MPI library and the runtime.
+mem="${HPCRUN_MEM_PER_NODE_MB:-}"
+if [ -n "${mem}" ] && [ "${mem}" -gt 0 ] 2>/dev/null; then
+    if [ $(( need_mb * 10 )) -gt $(( mem * 9 )) ]; then
+        echo "stream: declined -- ${need_mb} MiB a node is more than 90% of the ${mem} MiB this job may use"
+        exit 1
+    fi
+fi
+exit 0

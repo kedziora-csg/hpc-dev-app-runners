@@ -334,6 +334,19 @@ mpi_launch_flags () {
 
     case "${dialect}" in
         openmpi)
+            # A rank wider than a socket (1 x 128 on a 2 x 64 node) is
+            # refused by Open MPI 5's mapper ("bound to CPUs in more than
+            # one package"), and pe= admits no binding but core or hwt.  So
+            # such a rank is left unbound, which on one rank a node is the
+            # whole node, and OMP_PROC_BIND/OMP_PLACES pin its threads.
+            local per_socket="${TOPO_CORES_PER_SOCKET:-}"
+            if [ -z "${per_socket}" ] && [ -n "${HPCRUN_CORES_PER_NODE:-}" ]; then
+                per_socket=$(( HPCRUN_CORES_PER_NODE / ${HPCRUN_SOCKETS:-1} ))
+            fi
+            if [ "${mode}" = bound ] && [ -n "${per_socket}" ] && [ "${depth}" -gt "${per_socket}" ]; then
+                echo "--map-by ppr:${ppn}:node --bind-to none"
+                return 0
+            fi
             case "${mode}" in
                 bound) echo "--map-by ppr:${ppn}:node:pe=${depth} --bind-to core" ;;
                 *)     echo "-N ${ppn}" ;;

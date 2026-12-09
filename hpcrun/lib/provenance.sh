@@ -8,6 +8,7 @@
 #     capture_run_context <dir> [launcher]     modules.txt, env.txt, launcher.sh
 #     sif_digest <sif>                         the image digest the SIF was built from
 #     sif_label  <sif> <key>                   any label out of a SIF
+#     sif_labels <sif>                         every label, `key: value` a line
 #     harness_sha                              git SHA of this checkout
 #     wall_now / wall_elapsed <t0>             sub-second wall clock
 #     vecho / vshow                            verbose-only output (see below)
@@ -124,6 +125,17 @@ sif_label () {
 }
 
 sif_digest () { sif_label "$1" 'org.opencontainers.image.base.digest'; }
+
+# Every label, as `apptainer inspect --labels` prints them: `key: value` a line.
+# The runner keeps them as labels.txt, so a result names its image's commit
+# (org.opencontainers.image.revision), base, target and march without the .sif.
+# Empty output, as for sif_label, means an image with no labels to give.
+sif_labels () {
+    local sif="$1"
+    [ -f "${sif}" ] || return 1
+    command -v apptainer >/dev/null 2>&1 || return 1
+    apptainer inspect --labels "${sif}" 2>/dev/null
+}
 
 #-------------------------------------------------------------------------------
 # Scheduler facts worth recording.  An unshared node is a precondition for

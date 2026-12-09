@@ -26,6 +26,36 @@
       "type": "string",
       "description": "Not written by hand: an app's build.sh appends the -march= (or -tp=) flags it compiled with to the installed copy, so the image's contract says what tuning its binary has."
     },
+    "built_with_flags": {
+      "type": "string",
+      "description": "Not written by hand: the optimization flags an app's build.sh compiled with -- its apps/<app>/flags line for the image's COMPILER_FAMILY, or APP_OPT_FLAGS -- appended beside built_with_march (apps/lib/flags.sh)."
+    },
+    "built_with_openmp": {
+      "type": "string",
+      "description": "Not written by hand: the OpenMP flag an app's build.sh compiled with (-qopenmp, -fopenmp, -mp), for an app that uses OpenMP. icx takes both -qopenmp and -fopenmp and compiles the directives differently under each, so the flag is part of what was built (apps/lib/flags.sh)."
+    },
+    "built_with_defines": {
+      "type": "object",
+      "description": "Not written by hand: the -D defines each binary was compiled with, keyed by the binary's file name, for an app whose binaries differ by them (apps/lib/flags.sh, app_record_defines).",
+      "patternProperties": {
+        "^[A-Za-z0-9_.+-]+$": {
+          "type": "string",
+          "description": "That binary's -D defines, in the order given to the compiler."
+        }
+      },
+      "additionalProperties": false
+    },
+    "built_findings": {
+      "type": "object",
+      "description": "Not written by hand: what an app's build.sh found out about the binary it made -- that the compiler rejected a directive, how many streaming stores a kernel got -- appended to the installed copy so a result can be read against it. Names and values are the app's own; the runner keeps them with the results and does not interpret them.",
+      "patternProperties": {
+        "^[a-z][a-z0-9_]*$": {
+          "type": ["string", "integer", "boolean"],
+          "description": "One finding, named by the app: a word, a count or a yes/no."
+        }
+      },
+      "additionalProperties": false
+    },
     "primary_fom": {
       "type": "string",
       "description": "Which figure of merit decides a comparison. Must name a key in figures_of_merit. Read host-side by hpcrun/collect, from the app.yaml copied into the results directory."

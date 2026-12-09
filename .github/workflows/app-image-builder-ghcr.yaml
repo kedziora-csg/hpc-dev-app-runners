@@ -151,13 +151,11 @@ jobs:
           apps_repo="$(lower "${APPS_REPO:-ghcr.io/${OWNER}/hpcdev-apps}")-${ARCH}"
           app_yaml="apps/${APP}/app.d/app.yaml"
           [ -f "${app_yaml}" ] || { echo "no ${app_yaml}"; exit 1; }
-          version="$(sed -n 's/^version:[[:space:]]*//p' "${app_yaml}" | tr -d '"' | head -1)"
           {
             echo "base_image=${base_repo}:${BASE_TAG}-${VERSION}"
             echo "app_image=${apps_repo}:${TAG}-${VERSION}"
             echo "app_image_latest=${apps_repo}:${TAG}-latest"
-            echo "app_version=${version}"
-            echo "app_yaml_sha256=$(sha256sum "${app_yaml}" | cut -d' ' -f1)"
+            echo "local_image=hpcdev-app-local:${TAG}"
           } | tee -a "${GITHUB_OUTPUT}"
           mkdir -p smoke-logs
 
@@ -171,10 +169,55 @@ jobs:
       - name: Set up Docker BuildX
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
+      # Built twice: once into the runner's docker, so the labels can be read
+      # from what build.sh installed, then again to publish with them.  The
+      # second build is the first one's cache; only the labels are new.
+      - name: Build ${{ matrix.tag }}
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          push: false
+          load: true
+          tags: ${{ steps.image.outputs.local_image }}
+          provenance: false
+          sbom: false
+          context: .
+          file: apps/Dockerfile
+          target: final
+          build-args: |
+            BASE_IMAGE=${{ steps.image.outputs.base_image }}
+            APP=${{ matrix.app }}
+            APP_MARCH_FLAGS=${{ matrix.march }}
+            APP_GPU_ARCH_FLAGS=${{ matrix.gpu_arch }}
+            MAKE_J_PROCS=4
+
+      # The installed app.yaml, not the one in apps/<app>/app.d/: build.sh
+      # fills in its version (stream, blas and heffte carry a placeholder
+      # until then) and appends built_with_* and built_findings.  Its sha256
+      # is therefore the hash of the copy every results directory keeps, and
+      # changes when the flags do.  --entrypoint, because cat needs none of
+      # the base's login environment.
+      - name: Read ${{ matrix.tag }}'s app contract
+        id: contract
+        env:
+          LOCAL_IMAGE: ${{ steps.image.outputs.local_image }}
+          APP: ${{ matrix.app }}
+          TAG: ${{ matrix.tag }}
+        run: |
+          docker run --rm --entrypoint cat "${LOCAL_IMAGE}" "/container/app.d/${APP}/app.yaml" \
+            > "smoke-logs/${TAG}.app.yaml"
+          version="$(sed -n 's/^version:[[:space:]]*//p' "smoke-logs/${TAG}.app.yaml" | tr -d '"' | head -1)"
+          case "${version}" in
+            ""|*@*) echo "::error title=${TAG}::the installed app.yaml has no version, or an unfilled placeholder: '${version}'"; exit 1 ;;
+          esac
+          {
+            echo "app_version=${version}"
+            echo "app_yaml_sha256=$(sha256sum "smoke-logs/${TAG}.app.yaml" | cut -d' ' -f1)"
+          } | tee -a "${GITHUB_OUTPUT}"
+
       # The labels are what a .sif made from this image says about itself:
       # apptainer build carries them over, and hpcrun's launcher reads
       # hpcdev.compiler and hpcdev.mpi before it falls back to the file name.
-      - name: Build and publish ${{ matrix.tag }}
+      - name: Publish ${{ matrix.tag }}
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           push: true
@@ -198,8 +241,8 @@ jobs:
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
             org.opencontainers.image.revision=${{ github.sha }}
             hpcdev.app=${{ matrix.app }}
-            hpcdev.app.version=${{ steps.image.outputs.app_version }}
-            hpcdev.app.yaml.sha256=${{ steps.image.outputs.app_yaml_sha256 }}
+            hpcdev.app.version=${{ steps.contract.outputs.app_version }}
+            hpcdev.app.yaml.sha256=${{ steps.contract.outputs.app_yaml_sha256 }}
             hpcdev.os=${{ matrix.os }}
             hpcdev.compiler=${{ matrix.compiler }}
             hpcdev.mpi=${{ matrix.mpi }}
@@ -261,5 +304,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: smoke-${{ matrix.tag }}
-          path: smoke-logs/*.log
+          path: |
+            smoke-logs/*.log
+            smoke-logs/*.app.yaml
           if-no-files-found: warn

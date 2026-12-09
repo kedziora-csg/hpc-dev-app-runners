@@ -1,0 +1,17 @@
+#!/bin/bash
+#-------------------------------------------------------------------------------
+# stream/launch -- print the argv for this cell, one line.
+#
+# The array size is compiled in, so the scale picks the binary; and
+# STREAM_KERNELS picks McCalpin's kernels (standard, the default) or the
+# ones that ask for streaming stores (tuned) -- an experiment's variants.
+#-------------------------------------------------------------------------------
+exe=/container/bin/stream_mpi
+case "${STREAM_KERNELS:-standard}" in
+    standard) ;;
+    tuned)    exe="${exe}.tuned" ;;
+    *)        echo "stream/launch: STREAM_KERNELS=${STREAM_KERNELS} is neither standard nor tuned" >&2
+              exit 1 ;;
+esac
+[ "${HPCRUN_SCALE:-node}" = smoke ] && exe="${exe}.smoke"
+echo "${exe}"

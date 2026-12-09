@@ -266,7 +266,7 @@ want "derecho's base set is the six, mpich first, then the a100's -cuda pair" \
 # A sub-cluster's images: replaces the cluster's key by key: the cpu nodes run
 # the six, the a100 nodes only nvhpc on -cuda bases, and no CPU app.
 want "derecho's base set on each node type is its own" \
-    "cpu 6 derecho-blas,derecho-heffte,derecho-hpcg | a100 leap-nvhpc-mpich-cuda.sif leap-nvhpc-openmpi-cuda.sif -" \
+    "cpu 6 derecho-blas,derecho-heffte,derecho-hpcg,derecho-stream | a100 leap-nvhpc-mpich-cuda.sif leap-nvhpc-openmpi-cuda.sif -" \
     "$(python3 -c 'import sys
 sys.path.insert(0, ".")
 from benchlib import sitefile
@@ -1423,6 +1423,53 @@ want "--per-run keeps every run" 6 \
 ./collect "${TMP}/res" --best 2>/dev/null | grep -q 'gflops median=85 min=84.6 (n=3)' \
     && ok "--best ranks on the median, not the mean or a single sample" \
     || bad "--best median is wrong" "$(./collect "${TMP}/res" --best 2>/dev/null | grep gflops)"
+
+# Directions declared block-style belong to their metric, as inline ones do.
+printf 'primary_fom: a\nfigures_of_merit:\n  a:\n    units: s\n    better: lower\n\n  b: {units: GB/s, better: higher}\n  c:\n    # a comment\n    better: higher\nsuccess_criteria:\n  better: lower\nbuilt_with_flags: "-DN=\\"x\\""\n' \
+    > "${TMP}/block.yaml"
+want "collect reads block-style and inline better:, and quoted flags" \
+     "a {'a': 'lower', 'b': 'higher', 'c': 'higher'} -DN=\"x\"" \
+     "$(python3 -c '
+import importlib.machinery, sys
+m = importlib.machinery.SourceFileLoader("collect", "./collect").load_module()
+fom, better, built = m.load_app_yaml(sys.argv[1])
+print(fom, better, built["built_with_flags"])' "${TMP}/block.yaml" 2>&1)"
+
+# How each image was built, from the app.yaml beside its rows.
+./collect "${TMP}/res" 2>/dev/null | head -1 | grep -q BUILD \
+    && bad "collect shows a BUILD column with no built_with_* to show" \
+    || ok "collect shows no BUILD column when no app.yaml has built_with_*"
+printf 'built_with_march: "-march=znver3"\nbuilt_with_flags: "-O3"\nbuilt_with_openmp: "-qopenmp"\n' \
+    >> "${TMP}/res/j1/app.yaml"
+./collect "${TMP}/res" 2>/dev/null | sed -n 3p | grep -q -- '-O3 -qopenmp -march=znver3' \
+    && ok "collect shows each row's flags, OpenMP flag and target as BUILD" \
+    || bad "collect does not show BUILD" "$(./collect "${TMP}/res" 2>/dev/null)"
+./collect "${TMP}/res" --per-run 2>/dev/null | head -1 | grep -q BUILD \
+    && ok "--per-run shows BUILD too" || bad "--per-run has no BUILD column"
+./collect "${TMP}/res" --format csv 2>/dev/null \
+    | python3 -c 'import csv,sys; r=list(csv.DictReader(sys.stdin)); sys.exit(r[0]["built_with_openmp"] != "-qopenmp")' \
+    && ok "--format csv has a built_with_* column each" \
+    || bad "--format csv lacks built_with_openmp"
+
+# --summary: one CSV row a cell, with the mean over its comparable runs
+# (85.0, 85.9, 84.6 -> mean 85.1667, median 85).
+./collect "${TMP}/res" --format csv --summary 2>/dev/null | python3 -c '
+import csv, sys
+r = {x["placement.name"]: x for x in csv.DictReader(sys.stdin)}
+p = r["pureMPI"]
+sys.exit(not (len(r) == 2 and p["n"] == "3" and p["gflops_mean"] == "85.1667"
+              and p["gflops_median"] == "85.0" and p["gflops_min"] == "84.6"))' \
+    && ok "--summary gives one CSV row a cell, with mean, median and min" \
+    || bad "--summary is wrong" "$(./collect "${TMP}/res" --format csv --summary 2>&1 | head -3)"
+# --excel: a text cell starting with - is a formula giving the text.
+./collect "${TMP}/res" --format csv --excel 2>/dev/null | python3 -c '
+import csv, sys
+r = list(csv.DictReader(sys.stdin))[0]
+sys.exit(not (r["built_with_flags"] == "=\"-O3\"" and float(r["metrics.gflops"]) > 0))' \
+    && ok "--excel writes -O3 as =\"-O3\" and leaves numbers alone" \
+    || bad "--excel did not guard the flags" "$(./collect "${TMP}/res" --format csv --excel 2>&1 | head -2)"
+./collect "${TMP}/res" --summary >/dev/null 2>&1
+want "--summary without --format csv is a usage error" 2 "$?"
 
 # Two variants of one placement are two cells, and the table names them.
 mkdir -p "${TMP}/vres/j1"

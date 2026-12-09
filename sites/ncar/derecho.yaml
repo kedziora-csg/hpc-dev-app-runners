@@ -45,7 +45,9 @@ images:
   # heffte and blas are the seam study's probes (BenchmarkRunnerPlan.md,
   # section 11 item 11): FFTs through the base's libraries and FFTW's
   # dispatched SIMD codelets, and DGEMM/DGEMV through a dispatching OpenBLAS.
-  apps: [hpcg, heffte, blas]
+  # stream is the CPU side of the node-type comparison (GpuNodesPlan.md,
+  # step 4): McCalpin's STREAM, beside NVIDIA-STREAM on the a100 nodes.
+  apps: [hpcg, heffte, blas, stream]
   target: znver3
   march: {default: -march=znver3, nvhpc: -tp=zen3}
 

@@ -1,0 +1,57 @@
+# stream -- McCalpin's STREAM, MPI version (stream_mpi.c 1.8, the 5.10
+# kernels), with OpenMP inside each rank.
+#
+# The CPU side of GpuNodesPlan.md step 4: Triad GB/s on the CPU nodes beside
+# NVIDIA-STREAM's on the A100s, under the same figure names.
+app: stream
+version: "@STREAM_VERSION@"
+binary: /container/bin/stream_mpi
+primary_fom: triad_gbs
+
+requires:
+  mpi: true
+  openmp: true
+  min_ranks: 1
+
+figures_of_merit:
+  triad_gbs:    {units: GB/s, better: higher, note: "best of NTIMES-1, aggregate over every rank; 1 GB = 1e9 bytes"}
+  copy_gbs:     {units: GB/s, better: higher}
+  scale_gbs:    {units: GB/s, better: higher}
+  add_gbs:      {units: GB/s, better: higher}
+  triad_avg_s:  {units: s, better: lower, note: "mean Triad time, beside the best that triad_gbs is from"}
+  wall_s:       {units: s, better: lower, provided_by: runner}
+
+success_criteria:
+  app_self_validates: true
+
+notes: |
+  stream_mpi.c distributes each array over every rank of the job and puts an
+  MPI_Barrier around each kernel, so rank 0's rates are the job's aggregate.
+  The arrays are a compile-time size: launch runs stream_mpi
+  (@STREAM_LARGE@ elements an array, 8 bytes each) or, at HPCRUN_SCALE=smoke,
+  stream_mpi.smoke (@STREAM_SMALL@).  prepare declines a cell whose share of
+  the three arrays does not fit in a node's memory.
+
+  The run rules want each array at least 4x the last-level cache of every
+  node in the job together: 1e9 elements is 8 GiB, which meets it for up to
+  8 Derecho CPU nodes (256 MiB of L3 each).  extract also prints array_mib
+  (one array, all ranks together) and threads_counted, which describe the
+  cell rather than measure it, so they are not figures of merit.
+
+  The arrays are first touched by the OpenMP threads that use them, so
+  OMP_PROC_BIND/OMP_PLACES matter: 1 rank x every core a node is the run
+  rules' configuration, and ranks per NUMA domain or L3 are placements.
+
+  Two kinds of binary, chosen by STREAM_KERNELS (an experiment variant):
+  standard, McCalpin's source unmodified; and tuned, his TUNED hook filled
+  with his own loops plus OpenMP's nontemporal clause (stream_tuned.c),
+  which asks for streaming stores: without them each store in Scale, Add
+  and Triad first reads its line, a transfer STREAM does not count.  The
+  clause is a hint, and whether the compiler took it is a result:
+  built_findings below says whether it accepted the clause and how many
+  non-temporal stores each tuned kernel got.  A tuned binary with none is the
+  standard kernels under another label.  extract reports
+  kernels=standard|tuned.  Published, tuned results are "tuned STREAM
+  benchmark results" (license rule 3b); either kind is "STREAM, MPI
+  version".  The compile flags are built_with_flags, built_with_march and
+  built_with_openmp below, and each binary's -D defines built_with_defines.

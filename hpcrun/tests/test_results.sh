@@ -226,6 +226,35 @@ if [ -x "${COLLECT}" ]; then
         echo "  FAIL  --best broke on a tie"; sed 's/^/        /' "${TMP}/err"; fail=$((fail + 1))
     fi
 
+    # An app that declares its figures has said which keys are measurements:
+    # a thread count it also prints describes the cell and is not ranked.
+    mkdir -p "${TMP}/decl/a"
+    cat > "${TMP}/decl/a/app.yaml" <<'YAML'
+app: demo
+primary_fom: rate
+figures_of_merit:
+  rate: {units: GB/s, better: higher}
+YAML
+    for p in one two; do
+        result_reset
+        result_str image.sif a.sif
+        result_set app.name demo
+        result_str placement.name "${p}"
+        result_set placement.verdict ok
+        result_set wall_s 1
+        result_set exit 0
+        result_metric rate "$([ ${p} = one ] && echo 10 || echo 20)"
+        result_metric threads_counted "$([ ${p} = one ] && echo 128 || echo 1)"
+        result_emit "${TMP}/decl/a/results.jsonl" >/dev/null
+    done
+    out="$(python3 "${COLLECT}" "${TMP}/decl" --best 2>&1)"
+    check 'best *rate *two'            "a declared figure is ranked"
+    if printf '%s' "${out}" | grep -q '^ *threads_counted '; then
+        echo "  FAIL  an undeclared key was ranked beside the declared figures"; fail=$((fail + 1))
+    else
+        echo "  ok    an undeclared key is not ranked when the app declares its figures"; pass=$((pass + 1))
+    fi
+
     # A job killed at walltime leaves a partial final line.  That is one lost
     # cell, not a lost file.
     printf '{"schema":1,"wall_s":1' >> "${TMP}/results/leap-oneapi-mpich/results.jsonl"

@@ -8,10 +8,32 @@ apps/
   Dockerfile        one for every app: ARG APP, copies apps/${APP}/, runs build.sh
   matrix.py         a cluster's images: block -> the workflow's build matrix
   smoke.sh          one tiny run of an app through its contract, inside an image
+  lib/flags.sh      what every build.sh shares: an app's flags for the image's compiler
   <app>/
     build.sh        builds the app and installs app.d/ at /container/app.d/<app>/
+    flags           its optimization flags, one line per COMPILER_FAMILY
     app.d/          the app contract: app.yaml, and prepare/launch/extract hooks
 ```
+
+**Compile flags come from two places, by what they are about.** The target
+(`-march=znver3`, `-tp=zen3`) is a fact about a machine: the cluster's
+`images.march`, passed to `build.sh` as `APP_MARCH_FLAGS`. The optimization
+flags are a fact about an app and a compiler: `apps/<app>/flags`, one line per
+`COMPILER_FAMILY` (the base's contract: `gcc`, `oneapi`, `nvhpc`) with a
+`default:` line for the rest, read by `apps/lib/flags.sh`. Setting
+`APP_OPT_FLAGS` replaces the file's choice for one build, to try a flag
+without editing it. Every app's installed `app.yaml` ends with
+`built_with_march` and `built_with_flags`, so an image says how it was built;
+an OpenMP app adds the flag it probed, `built_with_openmp` (under icx,
+`-qopenmp` and `-fopenmp` compile the same directives differently), and an app
+whose binaries differ by `-D` defines records them, `built_with_defines`.
+Every results directory keeps a copy, and `hpcrun/collect` prints them as a
+BUILD column.
+Check what a flag actually did in the binary (`objdump -d`), not only that the
+compiler accepted it: for STREAM, `-qopt-streaming-stores=always` and
+`-Mnontemporal` were accepted and changed nothing. An app may append what its
+build found to `built_findings` (STREAM: whether the compiler took OpenMP's
+`nontemporal` clause, and the non-temporal stores each tuned kernel got).
 
 **The base images** are
 [NCAR/hpc-dev-container-factory](https://github.com/NCAR/hpc-dev-container-factory)'s,
@@ -76,7 +98,12 @@ skipped: host software ... is not here`.
 `hpcdev.compiler`, `hpcdev.mpi`, `hpcdev.target` and `hpcdev.march`, and
 on a GPU base `hpcdev.gpu`, `hpcdev.gpu_target` and `hpcdev.gpu_arch`. `apptainer
 build` carries them into the `.sif`, and hpcrun's launcher reads the compiler
-and MPI family from them before it falls back to the file name.
+and MPI family from them before it falls back to the file name. The version
+and `hpcdev.app.yaml.sha256` come from the *installed* `app.yaml`, which the
+workflow reads from a first, local build: its version filled in, its
+`built_with_*` lines appended, and the same file every results directory
+keeps, so the hash changes when the flags do. A job keeps all of an image's
+labels as `labels.txt` in its results directory.
 
 **Trying a change without CI.** `build.sh` runs inside any base `.sif`:
 

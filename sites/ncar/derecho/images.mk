@@ -35,8 +35,14 @@ derecho_hpcg_images := leap-oneapi-mpich-hpcg-znver3.sif \
     leap-oneapi-openmpi-hpcg-znver3.sif \
     leap-gcc14-openmpi-hpcg-znver3.sif \
     leap-nvhpc-openmpi-hpcg-znver3.sif
-cluster_images += $(derecho_images) $(derecho_blas_images) $(derecho_heffte_images) $(derecho_hpcg_images)
-app_images += $(derecho_blas_images) $(derecho_heffte_images) $(derecho_hpcg_images)
+derecho_stream_images := leap-oneapi-mpich-stream-znver3.sif \
+    leap-gcc14-mpich-stream-znver3.sif \
+    leap-nvhpc-mpich-stream-znver3.sif \
+    leap-oneapi-openmpi-stream-znver3.sif \
+    leap-gcc14-openmpi-stream-znver3.sif \
+    leap-nvhpc-openmpi-stream-znver3.sif
+cluster_images += $(derecho_images) $(derecho_blas_images) $(derecho_heffte_images) $(derecho_hpcg_images) $(derecho_stream_images)
+app_images += $(derecho_blas_images) $(derecho_heffte_images) $(derecho_hpcg_images) $(derecho_stream_images)
 
 derecho: $(derecho_images)
 echo-derecho:
@@ -50,4 +56,7 @@ echo-derecho-heffte:
 derecho-hpcg: $(derecho_hpcg_images)
 echo-derecho-hpcg:
 	@echo "$(derecho_hpcg_images)"
-.PHONY: derecho derecho-blas derecho-heffte derecho-hpcg echo-derecho echo-derecho-blas echo-derecho-heffte echo-derecho-hpcg
+derecho-stream: $(derecho_stream_images)
+echo-derecho-stream:
+	@echo "$(derecho_stream_images)"
+.PHONY: derecho derecho-blas derecho-heffte derecho-hpcg derecho-stream echo-derecho echo-derecho-blas echo-derecho-heffte echo-derecho-hpcg echo-derecho-stream

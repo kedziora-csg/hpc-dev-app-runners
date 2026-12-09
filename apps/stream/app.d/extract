@@ -1,0 +1,38 @@
+#!/bin/bash
+#-------------------------------------------------------------------------------
+# stream/extract <rundir> -- print `key=value` for this cell, from app.out.
+#
+# STREAM prints best rates in MB/s (1e6 bytes); reported here as GB/s (1e9),
+# the unit NVIDIA-STREAM's figures are compared in.  No table is a missing
+# metric, not a failed run.
+#-------------------------------------------------------------------------------
+rundir="${1:-${HPCRUN_RUNDIR:-.}}"
+cd "${rundir}" 2>/dev/null || exit 0
+[ -f app.out ] || exit 0
+
+# "Triad:      351234.5     0.071234     0.068345     0.075432"
+#  label       best MB/s    avg time     min time     max time
+awk '
+    $1 == "Copy:"  { printf "copy_gbs=%.3f\n",  $2 / 1000 }
+    $1 == "Scale:" { printf "scale_gbs=%.3f\n", $2 / 1000 }
+    $1 == "Add:"   { printf "add_gbs=%.3f\n",   $2 / 1000 }
+    $1 == "Triad:" { printf "triad_gbs=%.3f\ntriad_avg_s=%s\n", $2 / 1000, $3 }
+' app.out | awk -F= '!seen[$1]++'
+
+v="$(sed -n 's/^Total Aggregate Memory per array = \([0-9.]*\) MiB.*/\1/p' app.out | head -1)"
+[ -n "${v}" ] && echo "array_mib=${v}"
+v="$(sed -n 's/^Number of Threads counted for rank 0 = \([0-9]*\).*/\1/p' app.out | head -1)"
+[ -n "${v}" ] && echo "threads_counted=${v}"
+
+# Which kernels ran: McCalpin's, or the tuned binary's (his loops with
+# OpenMP's nontemporal clause), whose results STREAM's license wants
+# labelled "tuned".  Whether the compiler gave them streaming stores is in
+# the image's app.yaml, built_findings.
+echo "kernels=${STREAM_KERNELS:-standard}"
+
+# STREAM checks its own arrays.  Any "Failed Validation" line outweighs a
+# "Solution Validates" elsewhere.
+if   grep -q '^Failed Validation' app.out;  then echo "valid=false"
+elif grep -q '^Solution Validates' app.out; then echo "valid=true"
+fi
+exit 0
