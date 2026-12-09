@@ -1,7 +1,8 @@
 # Plan: GPU node types, starting with Derecho's A100 nodes (phase 5c)
 
 Status: **proposed 2026-10-30. Steps 1 and 2 done, step 3 mostly done
-(2026-11-09); steps 4 and 5 not started.** Step 0 ran the same day
+(2026-11-09). Step 4: `stream` on the CPU nodes done and measured
+(2026-12-08); `nvstream`, `nvhpl` and `hpl` next, then step 5.** Step 0 ran the same day
 on `deg0051` (job 8018411), and its results are under step 0 below. The CUDA
 path works from inside the image. Each rank's GPU must be chosen by NUMA
 domain, not by local rank. GPU-aware Cray MPICH works through the ABI shim,
@@ -1178,8 +1179,23 @@ McCalpin's own code on the CPU gives the closer comparison.
         moved), but that is a reading, not a measurement. Not seen in gcc or nvc,
         whose standard Copy is also a loop of ordinary stores and still
         gets 323 -- the open question above about why their Copy is fast.
-        Scale also fell 1.3%. Add and Triad are unchanged. HPCG's oneapi
-        images took the same `-qopenmp` change and are not yet measured.
+        Scale also fell 1.3%. Add and Triad are unchanged.
+    - **HPCG under `-qopenmp`** (`derecho-hpcg`, jobs 8451369-74,
+      `derecho-hpcg-qopenmp/`; 2 nodes, 54 runs, all valid, every
+      placement ok). HPCG's probe took the same change. oneapi + mpich
+      against its 2026-09-30 run (`-fopenmp`, an older base image), median
+      GFLOPS: pureMPI 85.90 -> 86.18, ccd 73.37 -> 73.42, numa 43.35 ->
+      43.52 -- within the repeats' spread, so no effect. HPCG has no loop
+      icx turns into `memcpy`. Across the sweep, oneapi leads by 1.5% at
+      ccd and 2-5% at numa; mpich beats openmpi by 6-10% in the threaded
+      placements and by 2% in pureMPI. gcc14 + mpich pureMPI was erratic
+      (54.0, 67.2, 82.2 in successive runs, every other cell within 1%)
+      -- cause unknown, not yet rerun; read nothing into it.
+    - **Where these results are.** Every results directory named in
+      this step (`derecho-stream*/`, `derecho-hpcg-qopenmp/`) is under
+      `/glade/derecho/scratch/kedziora/hpc-dev-app-runners-results/2026-12-stream/`,
+      outside the repository; their `job.json` still records the path they
+      were written to. New runs set `HPCRUN_RESULTS_ROOT` to keep them out.
     - **Fixed on the way:** Open MPI 5 refused the 1x128 cell (exit 254,
       "bound to CPUs in more than one package"), and `pe=` admits no
       binding but core or hwt. `mpi_launch_flags` now leaves a rank wider
