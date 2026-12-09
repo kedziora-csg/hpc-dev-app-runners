@@ -55,6 +55,10 @@
 #     run.meta                 the job-level `# key value` header
 #     job.env / job.json       what this job was asked to do (generated jobs)
 #     topology.json            the node topology this job probed
+#     labels.txt               the image's labels (commit, base, target, march);
+#                              absent for an image with none
+#     app.yaml                 the image's app contract, with built_with_march,
+#                              built_with_flags and any built_findings
 #     modules.txt env.txt      the environment the run actually had
 #     launcher.sh              the generated Apptainer launcher, verbatim
 #     ldd_*_host.txt           linkage through the launcher, after the host
@@ -263,6 +267,13 @@ vshow ldd_report_placement_host.txt "ldd ${REPORT_EXE}"
 # guessed at.
 img_digest="$(sif_digest "${container_img}")"
 [ -n "${img_digest}" ] && echo "digest    ${img_digest}"
+
+# All of the image's labels, beside the results: the commit it was built from,
+# its base, target and march.  With app.yaml's built_with_* lines, that says
+# how the binary was built after the .sif is gone.  None to keep, no file.
+sif_labels "${container_img}" > "${RESULTS_DIR}/labels.txt" 2>/dev/null
+[ -s "${RESULTS_DIR}/labels.txt" ] || rm -f "${RESULTS_DIR}/labels.txt"
+vshow "${RESULTS_DIR}/labels.txt" "image labels"
 
 # A node type with GPUs.  The launcher gives each rank one (lib/gpu_bind.sh);
 # report_gpus, which a -cuda image carries by the factory's contract, says from

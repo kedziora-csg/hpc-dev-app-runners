@@ -532,6 +532,14 @@ want "an unlabelled image falls back to its name" "gcc14 mpich" \
      "$(ident "${TMP}/leap-gcc14-mpich-plain.sif" "${TMP}/rt")"
 want "with no runtime to ask, the name answers" "gcc14 mpich" \
      "$(ident "${TMP}/leap-gcc14-mpich-labelled.sif")"
+# The runner keeps every label as labels.txt (sif_labels), not only those it
+# decides by.
+labels () { PATH="${2:+$2:}/usr/bin:/bin" bash -c ". '${HERE}/../lib/provenance.sh'; sif_labels '$1'"; }
+want "sif_labels gives every label" \
+     "$(printf 'hpcdev.compiler: oneapi\nhpcdev.mpi: openmpi\nhpcdev.os: leap')" \
+     "$(labels "${TMP}/leap-gcc14-mpich-labelled.sif" "${TMP}/rt")"
+want "sif_labels with no runtime gives nothing" "" \
+     "$(labels "${TMP}/leap-gcc14-mpich-labelled.sif")"
 
 echo
 echo "instruction set"
