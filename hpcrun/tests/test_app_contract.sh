@@ -313,6 +313,9 @@ else
                                             || bad "stream: decline gave no reason"
 fi
 app_export_geometry "${run}" numa 2 16 8 16
+# app_export_geometry re-exports the probed memory; the 16 GiB node again,
+# or this passes without prepare dividing anything.
+export HPCRUN_MEM_PER_NODE_MB=16384
 app_prepare "${run}" && ok "stream: two such nodes share the arrays, and fit" \
                      || bad "stream: prepare did not divide the arrays over the nodes"
 export HPCRUN_MEM_PER_NODE_MB=
@@ -383,6 +386,7 @@ want "flags: a family's own line"        "-O3 -qopt-streaming-stores=always" "$(
 want "flags: default for a family with none" "-O3"                         "$(COMPILER_FAMILY=gcc app_opt_flags "${ff}")"
 want "flags: an empty line is a decision"    ""                            "$(COMPILER_FAMILY=nvhpc app_opt_flags "${ff}")"
 want "flags: APP_OPT_FLAGS overrides the file" "-O1"                       "$(COMPILER_FAMILY=oneapi APP_OPT_FLAGS=-O1 app_opt_flags "${ff}")"
+want "flags: APP_OPT_FLAGS set and empty means no flags" ""                "$(COMPILER_FAMILY=oneapi APP_OPT_FLAGS= app_opt_flags "${ff}")"
 printf 'oneapi: -O2\n' > "${ff}"
 COMPILER_FAMILY=gcc app_opt_flags "${ff}" >/dev/null 2>&1 \
     && bad "flags: no line and no default should fail the build" \
@@ -400,6 +404,20 @@ want "flags: each binary's defines are recorded" '  stream_mpi.tuned: "-DTUNED -
 "${ROOT}/hpcrun/validate" --app "${iy}" >/dev/null 2>&1 \
     && ok "flags: an installed app.yaml with built_with_* validates" \
     || bad "flags: the recorded lines fail hpcrun/schema/app.json" "$("${ROOT}/hpcrun/validate" --app "${iy}" 2>&1)"
+app_record_flags "${TMP}/quoted.yaml" "-march=znver3" '-O3 -DNAME="x" -I C:\dir'
+# PyYAML where the host has it; else JSON, which reads \\ and \" the same way.
+python3 -c '
+import json, sys
+text = open(sys.argv[1]).read()
+try:
+    import yaml; got = yaml.safe_load(text)["built_with_flags"]
+except ImportError:
+    line = [l for l in text.splitlines() if l.startswith("built_with_flags:")][0]
+    got = json.loads(line.split(":", 1)[1])
+sys.exit(got != sys.argv[2])' \
+        "${TMP}/quoted.yaml" '-O3 -DNAME="x" -I C:\dir' 2>/dev/null \
+    && ok "flags: a quote or backslash in a flag is recorded as written, valid YAML" \
+    || bad "flags: a quote or backslash broke built_with_flags" "$(cat "${TMP}/quoted.yaml")"
 app_record_flags "${TMP}/no-omp.yaml" "" "-O2"
 grep -q built_with_openmp "${TMP}/no-omp.yaml" \
     && bad "flags: an app without OpenMP got a built_with_openmp line" \

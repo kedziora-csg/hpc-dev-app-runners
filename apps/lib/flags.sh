@@ -20,7 +20,8 @@
 #     empty value is a decision ("no flags"), not a gap.
 #
 # APP_OPT_FLAGS, when set, replaces the file's choice for one build: the way
-# to try a flag without editing the file.  Whatever is used, a build.sh
+# to try a flag without editing the file.  Set and empty means no flags, as
+# an empty line in the file does; unset means the file decides.  Whatever is used, a build.sh
 # records it in the installed app.yaml as built_with_flags, beside the
 # target (built_with_march), the OpenMP flag it probed (built_with_openmp)
 # and, for an app that compiles with -D defines, those (built_with_defines).
@@ -29,7 +30,7 @@
 # app_opt_flags <flags-file> -- print the flags for ${COMPILER_FAMILY}.
 app_opt_flags () {
     local file="$1"
-    if [ -n "${APP_OPT_FLAGS+set}" ] && [ -n "${APP_OPT_FLAGS}" ]; then
+    if [ -n "${APP_OPT_FLAGS+set}" ]; then
         printf '%s\n' "${APP_OPT_FLAGS}"
         return 0
     fi
@@ -55,9 +56,17 @@ app_opt_flags () {
 # an app that compiles with OpenMP: under icx, -qopenmp and -fopenmp compile
 # the same directives differently, so the flag is part of what was built.
 app_record_flags () {
-    printf 'built_with_march: "%s"\n' "${2:-compiler default}" >> "$1"
-    printf 'built_with_flags: "%s"\n' "$3" >> "$1"
-    [ -z "${4:-}" ] || printf 'built_with_openmp: "%s"\n' "$4" >> "$1"
+    printf 'built_with_march: %s\n' "$(_yaml_dq "${2:-compiler default}")" >> "$1"
+    printf 'built_with_flags: %s\n' "$(_yaml_dq "$3")" >> "$1"
+    [ -z "${4:-}" ] || printf 'built_with_openmp: %s\n' "$(_yaml_dq "$4")" >> "$1"
+}
+
+# _yaml_dq <text> -- <text> as a YAML double-quoted scalar: a flag such as
+# -DNAME=\"x\" or a backslash in a path must reach app.yaml as written, and
+# leave it valid YAML.  Backslash first, then the quote.
+_yaml_dq () {
+    local s="${1//\\/\\\\}"
+    printf '"%s"' "${s//\"/\\\"}"
 }
 
 # app_record_defines <app.yaml> <binary>=<defines> ... -- the -D defines each
@@ -69,6 +78,6 @@ app_record_defines () {
     [ $# -gt 0 ] || return 0
     printf 'built_with_defines:\n' >> "${yaml}"
     for pair in "$@"; do
-        printf '  %s: "%s"\n' "${pair%%=*}" "${pair#*=}" >> "${yaml}"
+        printf '  %s: %s\n' "${pair%%=*}" "$(_yaml_dq "${pair#*=}")" >> "${yaml}"
     done
 }

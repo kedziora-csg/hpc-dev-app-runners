@@ -99,26 +99,37 @@ def load_app_yaml(path):
 
     Deliberately a small reader, not a YAML parser: it wants three shapes, the
     top-level `primary_fom: name` and `built_with_*: "flags"` scalars and the
-    `better: higher|lower` inside figures_of_merit. Anything it does not
-    understand is simply not used.
+    `better: higher|lower` inside figures_of_merit -- on the metric's own
+    line, `name: {..., better: higher}`, or on a line of its own below it.
+    Anything it does not understand is simply not used.
     """
     fom, better, built = None, {}, {}
     try:
         with open(path) as fh:
-            in_foms = False
+            in_foms, metric_indent, name = False, None, None
             for line in fh:
                 stripped = line.strip()
+                if not stripped or stripped.startswith("#"):
+                    continue
+                indent = len(line) - len(line.lstrip())
                 if stripped.startswith("primary_fom:"):
                     fom = stripped.split(":", 1)[1].strip().strip("\"'")
                 elif line.split(":", 1)[0] in BUILT_KEYS:
                     key, value = line.split(":", 1)
-                    built[key] = value.strip().strip("\"'")
+                    built[key] = _yaml_text(value)
                 elif line.startswith("figures_of_merit:"):
-                    in_foms = True
-                elif in_foms and line[:1] not in (" ", "\t"):
+                    in_foms, metric_indent, name = True, None, None
+                elif in_foms and indent == 0:
                     in_foms = False
                 elif in_foms and ":" in stripped:
-                    name = stripped.split(":", 1)[0].strip()
+                    # The first entry's indentation is the metrics'; anything
+                    # deeper belongs to the metric above it.
+                    if metric_indent is None:
+                        metric_indent = indent
+                    if indent <= metric_indent:
+                        name = stripped.split(":", 1)[0].strip()
+                    if name is None:
+                        continue
                     if "better: lower" in stripped:
                         better[name] = "lower"
                     elif "better: higher" in stripped:
@@ -126,6 +137,18 @@ def load_app_yaml(path):
     except OSError:
         pass
     return fom, better, built
+
+
+def _yaml_text(value):
+    """A scalar as apps/lib/flags.sh writes it: double-quoted, with \\ and
+    \" escaped (which JSON reads the same way), or plain."""
+    value = value.strip()
+    if value.startswith('"'):
+        try:
+            return json.loads(value)
+        except ValueError:
+            pass
+    return value.strip("\"'")
 
 
 def build_line(row):

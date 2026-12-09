@@ -1424,6 +1424,17 @@ want "--per-run keeps every run" 6 \
     && ok "--best ranks on the median, not the mean or a single sample" \
     || bad "--best median is wrong" "$(./collect "${TMP}/res" --best 2>/dev/null | grep gflops)"
 
+# Directions declared block-style belong to their metric, as inline ones do.
+printf 'primary_fom: a\nfigures_of_merit:\n  a:\n    units: s\n    better: lower\n\n  b: {units: GB/s, better: higher}\n  c:\n    # a comment\n    better: higher\nsuccess_criteria:\n  better: lower\nbuilt_with_flags: "-DN=\\"x\\""\n' \
+    > "${TMP}/block.yaml"
+want "collect reads block-style and inline better:, and quoted flags" \
+     "a {'a': 'lower', 'b': 'higher', 'c': 'higher'} -DN=\"x\"" \
+     "$(python3 -c '
+import importlib.machinery, sys
+m = importlib.machinery.SourceFileLoader("collect", "./collect").load_module()
+fom, better, built = m.load_app_yaml(sys.argv[1])
+print(fom, better, built["built_with_flags"])' "${TMP}/block.yaml" 2>&1)"
+
 # How each image was built, from the app.yaml beside its rows.
 ./collect "${TMP}/res" 2>/dev/null | head -1 | grep -q BUILD \
     && bad "collect shows a BUILD column with no built_with_* to show" \
