@@ -283,7 +283,7 @@ print(len([p for p in sitefile.cross_checks(sf.data) if "exclude" in p]))')"
 # A sub-cluster's images: replaces the cluster's key by key: the cpu nodes run
 # the nine, the a100 nodes only nvhpc on -cuda bases, and no CPU app.
 want "derecho's base set on each node type is its own" \
-    "cpu 9 derecho-blas,derecho-heffte,derecho-hpcg,derecho-stream | a100 leap-nvhpc-mpich-cuda.sif leap-nvhpc-openmpi-cuda.sif derecho-nvstream" \
+    "cpu 9 derecho-blas,derecho-heffte,derecho-hpcg,derecho-stream | a100 leap-nvhpc-mpich-cuda.sif leap-nvhpc-openmpi-cuda.sif derecho-nvhpl,derecho-nvstream" \
     "$(python3 -c 'import sys
 sys.path.insert(0, ".")
 from benchlib import sitefile

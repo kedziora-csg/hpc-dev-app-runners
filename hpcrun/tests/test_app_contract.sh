@@ -421,6 +421,85 @@ else
     bad "nvstream: no rank output should succeed with no metrics"
 fi
 
+#-- nvhpl: prepare sizes HPL.dat from the GPUs, extract reads HPL's check ----
+echo
+app_resolve nvhpl "${LAUNCH}" "${TMP}/nvhpl" >/dev/null 2>&1
+run="${TMP}/nvhpl/run"; mkdir -p "${run}"
+app_export_geometry "${run}" gpus 1 4 4 16
+gpr_was="${HPCRUN_GPUS_PER_RANK:-}" gmem_was="${HPCRUN_GPU_MEM_MB:-}"
+export HPCRUN_GPUS_PER_RANK=1 HPCRUN_GPU_MEM_MB=40960
+HPCRUN_SCALE=node app_prepare "${run}" && ok "nvhpl: prepare accepts one GPU a rank" \
+                                       || bad "nvhpl: prepare declined one GPU a rank"
+want "nvhpl: N fits four 40 GB GPUs less 12 GiB each, a multiple of NB" "121856" \
+     "$(awk 'NR == 6 { print $1 }' "${run}/HPL.dat")"
+want "nvhpl: NB 1024" "1024" "$(awk 'NR == 8 { print $1 }' "${run}/HPL.dat")"
+want "nvhpl: four ranks are 2 x 2" "2 2" "$(awk 'NR == 11 { p = $1 } NR == 12 { print p, $1 }' "${run}/HPL.dat")"
+want "nvhpl: HPL.dat is HPL's 31 lines" "31" "$(wc -l < "${run}/HPL.dat")"
+app_export_geometry "${run}" gpus 2 8 4 16
+export HPCRUN_GPUS_PER_RANK=1 HPCRUN_GPU_MEM_MB=40960
+HPCRUN_SCALE=node app_prepare "${run}"
+want "nvhpl: eight ranks are 2 x 4, P <= Q" "2 4" "$(awk 'NR == 11 { p = $1 } NR == 12 { print p, $1 }' "${run}/HPL.dat")"
+app_export_geometry "${run}" gpus 1 4 4 16
+export HPCRUN_GPUS_PER_RANK=1 HPCRUN_GPU_MEM_MB=40960
+HPCRUN_SCALE=smoke app_prepare "${run}"
+want "nvhpl: a smoke cell is N 20480" "20480" "$(awk 'NR == 6 { print $1 }' "${run}/HPL.dat")"
+export HPCRUN_GPUS_PER_RANK=4
+if HPCRUN_SCALE=node app_prepare "${run}"; then
+    bad "nvhpl: prepare accepted a rank that sees four GPUs"
+else
+    ok "nvhpl: prepare declines a rank that does not see exactly one GPU"
+fi
+export HPCRUN_GPUS_PER_RANK="${gpr_was}" HPCRUN_GPU_MEM_MB="${gmem_was}"
+want "nvhpl: launch runs xhpl through its wrapper, on the cell's HPL.dat" \
+     "${APPD}/nvhpl/run_xhpl /opt/nvidia-hpc-benchmarks/hpl-linux-x86_64/xhpl ${run}/HPL.dat" \
+     "$(app_argv)"
+
+# extract against a real run: HPL-NVIDIA 26.02.04, N 20480 on four A100s,
+# openmpi, job 8476281, 2026-12-10 (the progress lines trimmed).
+cat > "${run}/app.out" <<'HPLOUT'
+nvhpl: N 20480, NB 1024, P x Q 2 x 2
+ ... End of Testing HPL components ...
+================================================================================
+T/V                N    NB     P     Q         Time          Gflops (   per GPU)
+--------------------------------------------------------------------------------
+WC0            20480  1024     2     2         0.61       9.410e+03 ( 2.352e+03)
+HPL_pdgesv() start time Thu Dec 10 14:54:44 2026
+HPL_pdgesv() end time   Thu Dec 10 14:54:45 2026
+--------------------------------------------------------------------------------
+||Ax-b||_oo/(eps*(||A||_oo*||x||_oo+||b||_oo)*N)=   0.001070900881 ...... PASSED
+||Ax-b||_oo  . . . . . . . . . . . . . . . . . = 0.0000000023783345
+||A||_oo . . . . . . . . . . . . . . . . . . . = 5197.8424718482128810
+||x||_oo . . . . . . . . . . . . . . . . . . . = 187.9144371625064593
+||b||_oo . . . . . . . . . . . . . . . . . . . = 0.4999868329960382
+================================================================================
+Finished      1 tests with the following results:
+              1 tests completed and passed residual checks,
+              0 tests completed and failed residual checks,
+              0 tests skipped because of illegal input values.
+--------------------------------------------------------------------------------
+End of Tests.
+================================================================================
+HPLOUT
+app_extract "${run}" "${TMP}/nvhpl.kv"
+has "nvhpl: extract reports HPL's GFLOP/s, the primary figure" "${TMP}/nvhpl.kv" "gflops=9410.0"
+has "nvhpl: extract reports HPL-NVIDIA's per-GPU rate"  "${TMP}/nvhpl.kv" "gflops_per_gpu=2352.0"
+has "nvhpl: extract reports HPL's time"                 "${TMP}/nvhpl.kv" "hpl_time_s=0.61"
+has "nvhpl: extract reports the problem size"           "${TMP}/nvhpl.kv" "n=20480"
+has "nvhpl: extract reports the grid"                   "${TMP}/nvhpl.kv" "grid=2x2"
+has "nvhpl: the residual is the check's, not a norm's"  "${TMP}/nvhpl.kv" "residual=0.001070900881"
+has "nvhpl: a PASSED check is valid=true"               "${TMP}/nvhpl.kv" "valid=true"
+
+sed -i.bak 's/\.\.\.\.\.\. PASSED/...... FAILED/' "${run}/app.out"
+app_extract "${run}" "${TMP}/nvhpl-bad.kv"
+has "nvhpl: a FAILED check is valid=false" "${TMP}/nvhpl-bad.kv" "valid=false"
+
+rm -f "${run}/app.out" "${run}/app.out.bak"
+if app_extract "${run}" "${TMP}/nvhpl-empty.kv" && [ ! -s "${TMP}/nvhpl-empty.kv" ]; then
+    ok "nvhpl: no output is a missing metric, not a failed run"
+else
+    bad "nvhpl: a missing app.out should succeed with no metrics"
+fi
+
 #-- apps/lib/flags.sh: an app's optimization flags by compiler family ---------
 echo
 . "${ROOT}/apps/lib/flags.sh"

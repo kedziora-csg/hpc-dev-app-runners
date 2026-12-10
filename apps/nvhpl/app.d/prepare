@@ -1,0 +1,74 @@
+#!/bin/bash
+#-------------------------------------------------------------------------------
+# nvhpl/prepare <rundir> -- write HPL.dat for this cell, or decline it.
+#
+# One rank a GPU.  NB 1024; P x Q from the rank count, as square as it divides,
+# P <= Q; N the largest multiple of NB whose N^2 doubles fit in the ranks' GPU
+# memory less NVHPL_GPU_RESERVE_MB (12 GiB) a GPU.  See app.yaml.
+#-------------------------------------------------------------------------------
+rundir="${1:-${HPCRUN_RUNDIR:-.}}"
+gpus="${HPCRUN_GPUS_PER_RANK:-0}"
+if [ "${gpus}" != 1 ]; then
+    echo "nvhpl: each rank needs exactly one GPU, and sees ${gpus}"
+    exit 1
+fi
+ranks="${HPCRUN_RANKS:-1}"
+nb=1024
+
+p=1
+for (( i = 1; i * i <= ranks; i++ )); do
+    (( ranks % i == 0 )) && p=${i}
+done
+q=$(( ranks / p ))
+
+if [ -n "${NVHPL_N:-}" ]; then
+    n="${NVHPL_N}"
+elif [ "${HPCRUN_SCALE:-node}" = smoke ]; then
+    n=20480
+else
+    mem="${HPCRUN_GPU_MEM_MB:-}"
+    if ! [ "${mem}" -gt 0 ] 2>/dev/null; then
+        echo "nvhpl: GPU memory unknown; sizing N for 16 GB a GPU"
+        mem=16384
+    fi
+    reserve="${NVHPL_GPU_RESERVE_MB:-12288}"
+    n=$(awk -v m="${mem}" -v r="${ranks}" -v res="${reserve}" -v nb="${nb}" \
+        'BEGIN { b = (m - res) * r * 1048576 / 8; n = b > 0 ? int(sqrt(b) / nb) * nb : 0
+                 print (n < nb ? nb : n) }')
+fi
+echo "nvhpl: N ${n}, NB ${nb}, P x Q ${p} x ${q}"
+
+cat > "${rundir}/HPL.dat" <<DAT
+HPLinpack benchmark input file
+Innovative Computing Laboratory, University of Tennessee
+HPL.out      output file name (if any)
+6            device out (6=stdout,7=stderr,file)
+1            # of problems sizes (N)
+${n}         Ns
+1            # of NBs
+${nb}         NBs
+1            PMAP process mapping (0=Row-,1=Column-major)
+1            # of process grids (P x Q)
+${p}            Ps
+${q}            Qs
+16.0         threshold
+1            # of panel fact
+0            PFACTs (0=left, 1=Crout, 2=Right)
+1            # of recursive stopping criterium
+2            NBMINs (>= 1)
+1            # of panels in recursion
+2            NDIVs
+1            # of recursive panel fact.
+0            RFACTs (0=left, 1=Crout, 2=Right)
+1            # of broadcast
+3            BCASTs (0=1rg,1=1rM,2=2rg,3=2rM,4=Lng,5=LnM)
+1            # of lookahead depth
+1            DEPTHs (>=0)
+1            SWAP (0=bin-exch,1=long,2=mix)
+192          swapping threshold
+1            L1 in (0=transposed,1=no-transposed) form
+0            U  in (0=transposed,1=no-transposed) form
+0            Equilibration (0=no,1=yes)
+8            memory alignment in double (> 0)
+DAT
+exit 0
