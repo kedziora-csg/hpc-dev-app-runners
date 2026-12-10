@@ -280,6 +280,36 @@ bench_site_host_library_env () {
     esac
 }
 
+#-- host software an app may require -------------------------------------
+# By name, from an app's requires.host_software.  The launcher binds the
+# path at the mount (or at itself) and puts lib_dirs, under the mount, on
+# LD_LIBRARY_PATH.  Literal text: ${mpi} is the image's MPI family and
+# any other ${NAME} is expanded by the launcher, after the host modules.
+HPCRUN_HOST_SOFTWARE='nvidia_hpc_benchmarks'
+bench_site_host_software_path () {
+    case "$1" in
+        nvidia_hpc_benchmarks) echo '/glade/work/kedziora/nvidia-hpc-benchmarks/nvidia_hpc_benchmarks_${mpi}-linux-x86_64-26.02.04-archive/cuda12' ;;
+        *       ) echo '' ;;
+    esac
+}
+bench_site_host_software_mount () {
+    case "$1" in
+        nvidia_hpc_benchmarks) echo '/opt/nvidia-hpc-benchmarks' ;;
+        *       ) echo '' ;;
+    esac
+}
+bench_site_host_software_lib_dirs () {
+    case "$1" in
+        *       ) echo '' ;;
+    esac
+}
+bench_site_host_software_version () {
+    case "$1" in
+        nvidia_hpc_benchmarks) echo '26.02.04' ;;
+        *       ) echo '' ;;
+    esac
+}
+
 #-- the module environment every job starts from --------------------------
 # Order is the content, so this is a list rather than one command.
 # Silenced because Lmod narrates every step; a failure still comes back
@@ -299,6 +329,7 @@ export HPCRUN_CONTAINER_RUNTIME HPCRUN_BINDS HPCRUN_BINDS_IF_PRESENT
 export HPCRUN_BIND_MAP HPCRUN_LIB_DIRS
 export HPCRUN_SUBCLUSTERS HPCRUN_SUBCLUSTER HPCRUN_SUBCLUSTER_VERIFIED
 export HPCRUN_HOST_LIBRARIES
+export HPCRUN_HOST_SOFTWARE
 export HPCRUN_WALLTIME_MAX HPCRUN_SOCKETS HPCRUN_SMT_STRIDE HPCRUN_CORES_PER_L3 HPCRUN_CORES_PER_NUMA HPCRUN_TARGET_ARCH HPCRUN_NODE_SELECT HPCRUN_GPUS_PER_NODE HPCRUN_GPU_VENDOR HPCRUN_GPU_MODEL
 
 #-- paths the top of this file left blank ---------------------------------

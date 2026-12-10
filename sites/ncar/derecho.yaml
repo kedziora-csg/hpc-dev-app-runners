@@ -116,13 +116,14 @@ subclusters:
     # The CPU is the CPU nodes' Milan, so the cluster's znver3 target stands.
     # The images are the factory's -cuda builds, nvhpc only: OpenACC and CUDA
     # Fortran build only with it, and NVIDIA's own benchmarks do not care which
-    # compiler the image has (GpuNodesPlan.md, D9).  sm80 is the A100.  No
-    # apps yet: nvstream and nvhpl come with their contracts, and until then the
-    # node type runs the base set -- OSU, with device buffers.
+    # compiler the image has (GpuNodesPlan.md, D9).  sm80 is the A100.
+    # nvstream is NVIDIA-STREAM from the site's install (host_software below):
+    # its image carries only the contract, so its name has no target.  nvhpl
+    # comes with its contract.  The base set runs OSU, with device buffers.
     images:
       gpu: {runtime: cuda, target: sm80, arch: -arch=sm_80}
       compilers: [nvhpc]
-      apps: []
+      apps: [nvstream]
     # Measured on deg0051 (job 8018411, 2026-10-30) with lscpu, numactl and
     # nvidia-smi, and pbsnodes deg0066 for what PBS offers.
     node:
@@ -227,3 +228,17 @@ host_libraries:
     preload: [/glade/u/apps/derecho/25.10/spack/opt/spack/intel-oneapi-mkl/2025.2.0/intel-oneapi-compilers/2025.2.1/fj2q/mkl/2025.2/lib/libmkl_rt.so.2]
     env:
       MKL_THREADING_LAYER: SEQUENTIAL
+
+# Software the site installs and a container borrows, by name (GpuNodesPlan.md,
+# D8).  NVIDIA's license forbids redistribution, so its binaries enter no image:
+# sites/ncar/install_nvidia_hpc_benchmarks.sh downloads the archives, checks
+# them against pinned sha256s and unpacks them here.  ${mpi} is the image's MPI
+# family: the mpich archive links libmpi.so.12 (Cray's ABI shim), the openmpi
+# one libmpi.so.40.  The CUDA 12 tree, because the factory's -cuda images
+# carry CUDA 12.9 (libcudart.so.12, libcurand.so.10).
+host_software:
+  nvidia_hpc_benchmarks:
+    description: "NVIDIA HPC-Benchmarks 26.02.04, CUDA 12 build: HPL, HPL-MxP, HPCG, STREAM"
+    version: "26.02.04"
+    path: /glade/work/kedziora/nvidia-hpc-benchmarks/nvidia_hpc_benchmarks_${mpi}-linux-x86_64-26.02.04-archive/cuda12
+    mount: /opt/nvidia-hpc-benchmarks

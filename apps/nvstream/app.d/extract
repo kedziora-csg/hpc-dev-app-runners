@@ -1,0 +1,43 @@
+#!/bin/bash
+#-------------------------------------------------------------------------------
+# nvstream/extract <rundir> -- print `key=value` for this cell, from rank*.out.
+#
+# Each rank's stream_test prints its own table, best rates in MB/s (1e6
+# bytes):
+#     Function      Rate (MB/s)   Avg time     Min time     Max time
+#     Triad:        1384000.1     0.001234     0.001200     0.001300
+# Reported as GB/s (1e9), summed over the ranks' GPUs, and the slowest GPU's
+# Triad.  No table is a missing metric, not a failed run.
+#
+# valid=true only when every rank's GPU reported: HPCRUN_RANKS tables, one per
+# rank.  An empty or missing rank<N>.out is a copy that failed, and the sum
+# without it is not a node's bandwidth.  Without HPCRUN_RANKS (extract run by
+# hand), the rank*.out files present are what is expected.
+#-------------------------------------------------------------------------------
+rundir="${1:-${HPCRUN_RUNDIR:-.}}"
+cd "${rundir}" 2>/dev/null || exit 0
+ls rank*.out >/dev/null 2>&1 || exit 0
+
+expected="${HPCRUN_RANKS:-}"
+case "${expected}" in ''|*[!0-9]*|0) expected="$(ls rank*.out | wc -l)" ;; esac
+
+awk -v expected="${expected}" '
+    $1 == "Copy:"  && !c[FILENAME]++ { copy  += $2 }
+    $1 == "Scale:" && !s[FILENAME]++ { scale += $2 }
+    $1 == "Add:"   && !a[FILENAME]++ { add   += $2 }
+    $1 == "Triad:" && !t[FILENAME]++ {
+        triad += $2; ranks++
+        if (min == "" || $2 < min) min = $2
+    }
+    END {
+        if (ranks == 0) exit
+        printf "copy_gbs=%.3f\nscale_gbs=%.3f\nadd_gbs=%.3f\n", copy / 1000, scale / 1000, add / 1000
+        printf "triad_gbs=%.3f\ntriad_min_gpu_gbs=%.3f\n", triad / 1000, min / 1000
+        printf "gpus_reporting=%d\ngpus_expected=%d\n", ranks, expected
+        # Every rank must report: a missing table is a copy that failed.
+        printf "valid=%s\n", (ranks == expected) ? "true" : "false"
+    }
+' rank*.out
+
+echo "kernels=nvidia-stream"
+exit 0

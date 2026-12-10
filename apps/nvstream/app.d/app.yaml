@@ -1,0 +1,53 @@
+# nvstream -- NVIDIA-STREAM, NVIDIA's CUDA port of STREAM, one copy on each
+# rank's GPU.  The GPU side of GpuNodesPlan.md step 4, beside McCalpin's STREAM
+# on the CPU nodes (stream), under the same figure names.
+#
+# The binary is the site's, not the image's: NVIDIA's license forbids
+# redistribution, so the image carries only this contract, and the cluster's
+# host_software: nvidia_hpc_benchmarks is bound at /opt/nvidia-hpc-benchmarks
+# (D8).  run.meta records that install's version and path and the binary's
+# sha256; version here is the release this contract was written against.
+app: nvstream
+version: "26.02.04"
+binary: /opt/nvidia-hpc-benchmarks/stream-gpu-linux-x86_64/stream_test
+primary_fom: triad_gbs
+
+requires:
+  mpi: false
+  openmp: false
+  min_ranks: 1
+  gpu: cuda
+  host_software: [nvidia_hpc_benchmarks]
+
+figures_of_merit:
+  triad_gbs:          {units: GB/s, better: higher, note: "sum over every rank's GPU of its best Triad; 1 GB = 1e9 bytes"}
+  copy_gbs:           {units: GB/s, better: higher, note: "sum over the GPUs, as triad_gbs"}
+  scale_gbs:          {units: GB/s, better: higher, note: "sum over the GPUs, as triad_gbs"}
+  add_gbs:            {units: GB/s, better: higher, note: "sum over the GPUs, as triad_gbs"}
+  triad_min_gpu_gbs:  {units: GB/s, better: higher, note: "the slowest GPU's best Triad: a slow or misplaced GPU shows here, hidden in the sum"}
+  wall_s:             {units: s, better: lower, provided_by: runner}
+
+success_criteria:
+  app_self_validates: false
+
+notes: |
+  stream_test is not an MPI program.  The runner starts one copy a rank and
+  gives each rank the GPU on its NUMA domain (CUDA_VISIBLE_DEVICES), so the
+  launch passes -d 0: the one device a rank sees.  The copies are not
+  synchronised; each measures its own GPU alone, and the figures are their
+  sum.  A rank that sees no GPU, or more than one, is declined by prepare.
+
+  The arrays are sized from the GPU's memory (HPCRUN_GPU_MEM_MB): the largest
+  power of two of elements whose three arrays of doubles fit in a quarter of
+  it -- 2^28 (2 GiB an array) on a 40 GB A100, far past its 40 MB of L2.
+  stream_test reports that as "268435456*8*8 (16384 MB)", 40% of the GPU,
+  so it allocates more than the three arrays.  At HPCRUN_SCALE=smoke, 2^24.
+
+  stream_test checks no results, so valid=true here says only that every
+  rank's GPU printed its table: HPCRUN_RANKS of them, so an empty or missing
+  rank<N>.out is valid=false.
+
+  Each rank writes its own output, rank<N>.out, through the rank_run wrapper,
+  so four copies do not interleave in one app.out.  extract reads them all.
+  These are results of NVIDIA's variant of STREAM, and are labelled so
+  (STREAM's license, rule 3b): extract prints kernels=nvidia-stream.

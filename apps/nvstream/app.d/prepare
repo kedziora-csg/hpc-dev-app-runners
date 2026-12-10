@@ -1,0 +1,14 @@
+#!/bin/bash
+#-------------------------------------------------------------------------------
+# nvstream/prepare <rundir> -- decline a cell this app cannot measure.
+#
+# One copy of stream_test a rank, on the one GPU the runner gave that rank.
+# A rank with no GPU, or with several (HPCRUN_GPU_BIND=none), is not the
+# measurement this app reports.
+#-------------------------------------------------------------------------------
+gpus="${HPCRUN_GPUS_PER_RANK:-0}"
+if [ "${gpus}" != 1 ]; then
+    echo "nvstream: each rank needs exactly one GPU, and sees ${gpus}"
+    exit 1
+fi
+exit 0

@@ -1,0 +1,15 @@
+#!/bin/bash
+#-------------------------------------------------------------------------------
+# nvstream/launch -- print the argv for this cell, one line.
+#
+# -d 0: each rank sees only its own GPU.  -n: the largest power of two of
+# elements whose three arrays of doubles fit in a quarter of one GPU's memory
+# (2^28 on a 40 GB A100); 2^24 at smoke scale, or when the memory is unknown.
+#-------------------------------------------------------------------------------
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+n=$(( 1 << 24 ))
+if [ "${HPCRUN_SCALE:-node}" != smoke ] && [ "${HPCRUN_GPU_MEM_MB:-0}" -gt 0 ] 2>/dev/null; then
+    budget=$(( HPCRUN_GPU_MEM_MB * 1024 * 1024 / 4 / 24 ))
+    while [ $(( n * 2 )) -le "${budget}" ]; do n=$(( n * 2 )); done
+fi
+echo "${here}/rank_run /opt/nvidia-hpc-benchmarks/stream-gpu-linux-x86_64/stream_test -d 0 -n ${n}"

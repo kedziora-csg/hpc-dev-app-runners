@@ -1129,6 +1129,15 @@ def excluded(images, compiler, family, app=None):
     return False
 
 
+def contract_only(app):
+    """Whether an app's image carries only its contract: apps/<app>/contract-only,
+    beside its build.sh.  Nothing in it is compiled, so its tag names no CPU or
+    GPU target and its build gets no target flags (GpuNodesPlan.md, D3) --
+    NVIDIA's binaries, which the site installs and binds in (D8)."""
+    apps = os.path.join(os.path.dirname(sites_dir()), "apps")
+    return os.path.isfile(os.path.join(apps, app, "contract-only"))
+
+
 def _builds(sf, subcluster):
     """One dict per app image one node type runs, plus its base images.
 
@@ -1149,6 +1158,12 @@ def _builds(sf, subcluster):
                 if excluded(images, compiler, family, app):
                     continue
                 base = "%s-%s-%s%s" % (images["os"], compiler, family, _suffix(runtime))
+                if contract_only(app):
+                    apps.append({"os": images["os"], "compiler": compiler,
+                                 "mpi": family, "app": app, "base_tag": base,
+                                 "tag": base + "-" + app, "target": "", "march": "",
+                                 "gpu": runtime, "gpu_target": "", "gpu_arch": ""})
+                    continue
                 apps.append({"os": images["os"], "compiler": compiler,
                              "mpi": family, "app": app, "base_tag": base,
                              "tag": base + "-" + app + _suffix(target) + _suffix(gtarget),

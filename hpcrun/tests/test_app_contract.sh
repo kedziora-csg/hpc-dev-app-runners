@@ -377,6 +377,50 @@ else
     bad "stream: a missing app.out should succeed with no metrics"
 fi
 
+#-- nvstream: one GPU per rank, every rank's GPU must report -----------------
+echo
+app_resolve nvstream "${LAUNCH}" "${TMP}/nvstream" >/dev/null 2>&1
+run="${TMP}/nvstream/run"; mkdir -p "${run}"
+app_export_geometry "${run}" gpus 1 4 4 16
+# One A100's table: stream_test, run_gpus_r3, job 8474776, 2026-12-10.
+nvrank () {
+    cat <<NVOUT
+NVIDIA-STREAM 26.2.0  -- NVIDIA accelerated STREAM benchmark -- NVIDIA
+Device Selected 0: "NVIDIA A100-SXM4-40GB"
+ Array size (double)=268435456*8*8 (16384 MB)
+Function      Rate (MB/s)   Avg time     Min time     Max time
+Copy:      1403716.2288       0.0031       0.0031       0.0031
+Scale:     1402308.2780       0.0031       0.0031       0.0031
+Add:       1383954.1978       0.0047       0.0047       0.0047
+Triad:     $1       0.0047       0.0046       0.0047
+NVOUT
+}
+for r in 0 1 2; do nvrank 1385783.2261 > "${run}/rank${r}.out"; done
+nvrank 1381000.0000 > "${run}/rank3.out"
+app_extract "${run}" "${TMP}/nvstream.kv"
+has "nvstream: extract sums Triad over the GPUs, in GB/s" "${TMP}/nvstream.kv" "triad_gbs=5538.350"
+has "nvstream: extract sums Copy"                     "${TMP}/nvstream.kv" "copy_gbs=5614.865"
+has "nvstream: extract reports the slowest GPU"      "${TMP}/nvstream.kv" "triad_min_gpu_gbs=1381.000"
+has "nvstream: every GPU reported"                   "${TMP}/nvstream.kv" "gpus_reporting=4"
+has "nvstream: four ranks, four GPUs, valid"         "${TMP}/nvstream.kv" "valid=true"
+
+: > "${run}/rank3.out"
+app_extract "${run}" "${TMP}/nvstream-empty3.kv"
+has "nvstream: an empty rank output is a GPU that did not report" "${TMP}/nvstream-empty3.kv" "gpus_reporting=3"
+has "nvstream: ...and the sum is not valid"           "${TMP}/nvstream-empty3.kv" "valid=false"
+
+rm -f "${run}/rank3.out"
+app_extract "${run}" "${TMP}/nvstream-missing3.kv"
+has "nvstream: a missing rank output is not valid either" "${TMP}/nvstream-missing3.kv" "valid=false"
+has "nvstream: ...against the ranks the cell ran"     "${TMP}/nvstream-missing3.kv" "gpus_expected=4"
+
+rm -f "${run}"/rank*.out
+if app_extract "${run}" "${TMP}/nvstream-none.kv" && [ ! -s "${TMP}/nvstream-none.kv" ]; then
+    ok "nvstream: no output is a missing metric, not a failed run"
+else
+    bad "nvstream: no rank output should succeed with no metrics"
+fi
+
 #-- apps/lib/flags.sh: an app's optimization flags by compiler family ---------
 echo
 . "${ROOT}/apps/lib/flags.sh"
@@ -424,6 +468,13 @@ grep -q built_with_openmp "${TMP}/no-omp.yaml" \
     || ok "flags: no OpenMP flag, no built_with_openmp line"
 for f in "${ROOT}"/apps/*/build.sh; do
     a="$(basename "$(dirname "${f}")")"
+    # A contract-only app compiles nothing, so it has no flags to record.
+    if [ -f "${ROOT}/apps/${a}/contract-only" ]; then
+        grep -q 'app_record_flags' "${f}" \
+            && bad "flags: contract-only ${a}'s build.sh records flags it cannot have" \
+            || ok "flags: ${a} is contract-only, and records no flags"
+        continue
+    fi
     [ -f "${ROOT}/apps/${a}/flags" ] && ok "flags: ${a} has a flags file" || bad "flags: ${a} has no apps/${a}/flags"
     grep -q 'app_record_flags' "${f}" && ok "flags: ${a}'s build records built_with_flags" \
                                       || bad "flags: ${a}'s build.sh does not record its flags"
