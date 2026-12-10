@@ -1,0 +1,13 @@
+#!/bin/bash
+#-------------------------------------------------------------------------------
+# nvstream/rank_run <command...> -- run one rank's copy, its output to its own
+# file in the cell's run directory: rank<N>.out, N from whichever launcher's
+# rank variable is set.  Rank 0's output is also passed through to app.out.
+#-------------------------------------------------------------------------------
+rank="${PMI_RANK:-${PALS_RANKID:-${OMPI_COMM_WORLD_RANK:-${SLURM_PROCID:-0}}}}"
+out="${HPCRUN_RUNDIR:-.}/rank${rank}.out"
+if [ "${rank}" = 0 ]; then
+    "$@" 2>&1 | tee "${out}"
+    exit "${PIPESTATUS[0]}"
+fi
+exec "$@" > "${out}" 2>&1

@@ -424,6 +424,13 @@ grep -q built_with_openmp "${TMP}/no-omp.yaml" \
     || ok "flags: no OpenMP flag, no built_with_openmp line"
 for f in "${ROOT}"/apps/*/build.sh; do
     a="$(basename "$(dirname "${f}")")"
+    # A contract-only app compiles nothing, so it has no flags to record.
+    if [ -f "${ROOT}/apps/${a}/contract-only" ]; then
+        grep -q 'app_record_flags' "${f}" \
+            && bad "flags: contract-only ${a}'s build.sh records flags it cannot have" \
+            || ok "flags: ${a} is contract-only, and records no flags"
+        continue
+    fi
     [ -f "${ROOT}/apps/${a}/flags" ] && ok "flags: ${a} has a flags file" || bad "flags: ${a} has no apps/${a}/flags"
     grep -q 'app_record_flags' "${f}" && ok "flags: ${a}'s build records built_with_flags" \
                                       || bad "flags: ${a}'s build.sh does not record its flags"

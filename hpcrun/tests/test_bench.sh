@@ -283,7 +283,7 @@ print(len([p for p in sitefile.cross_checks(sf.data) if "exclude" in p]))')"
 # A sub-cluster's images: replaces the cluster's key by key: the cpu nodes run
 # the nine, the a100 nodes only nvhpc on -cuda bases, and no CPU app.
 want "derecho's base set on each node type is its own" \
-    "cpu 9 derecho-blas,derecho-heffte,derecho-hpcg,derecho-stream | a100 leap-nvhpc-mpich-cuda.sif leap-nvhpc-openmpi-cuda.sif -" \
+    "cpu 9 derecho-blas,derecho-heffte,derecho-hpcg,derecho-stream | a100 leap-nvhpc-mpich-cuda.sif leap-nvhpc-openmpi-cuda.sif derecho-nvstream" \
     "$(python3 -c 'import sys
 sys.path.insert(0, ".")
 from benchlib import sitefile
@@ -294,15 +294,25 @@ print("cpu", len(c["derecho"]), ",".join(sorted(k for k in c if k != "derecho"))
 # An app on a GPU node type: the -cuda base, then the app, the CPU target and
 # the GPU target, so one tag is still one build; and the build gets both flags.
 want "a GPU node type's app image names its base, its CPU target and its GPU target" \
-    "leap-nvhpc-mpich-cuda-nvstream-znver3-sm80 from leap-nvhpc-mpich-cuda -tp=zen3 -arch=sm_80 | cpu has none" \
+    "leap-nvhpc-mpich-cuda-gpuapp-znver3-sm80 from leap-nvhpc-mpich-cuda -tp=zen3 -arch=sm_80 | cpu has none" \
     "$(python3 -c 'import sys
 sys.path.insert(0, ".")
 from benchlib import sitefile
 sf = sitefile.load("derecho")
-sf.data["subclusters"]["a100"]["images"]["apps"] = ["nvstream"]
-e = [e for e in sitefile.app_builds(sf) if e["app"] == "nvstream"]
+sf.data["subclusters"]["a100"]["images"]["apps"] = ["gpuapp"]
+e = [e for e in sitefile.app_builds(sf) if e["app"] == "gpuapp"]
 print(e[0]["tag"], "from", e[0]["base_tag"], e[0]["march"], e[0]["gpu_arch"], "|",
-      "cpu has none" if "derecho-nvstream" not in sitefile.image_sets(sf, "cpu") else "cpu has it")')"
+      "cpu has none" if "derecho-gpuapp" not in sitefile.image_sets(sf, "cpu") else "cpu has it")')"
+# A contract-only app (apps/<app>/contract-only) compiles nothing: its tag
+# names neither target, and its build is given no target flags (D3).
+want "a contract-only app's image names no target and gets no flags" \
+    "leap-nvhpc-mpich-cuda-nvstream from leap-nvhpc-mpich-cuda [] [] [] []" \
+    "$(python3 -c 'import sys
+sys.path.insert(0, ".")
+from benchlib import sitefile
+e = [e for e in sitefile.app_builds(sitefile.load("derecho")) if e["app"] == "nvstream"]
+print(e[0]["tag"], "from", e[0]["base_tag"],
+      *["[%s]" % e[0][k] for k in ("target", "march", "gpu_target", "gpu_arch")])')"
 # Casper's node types each state their own target, so `make casper-hpcg` builds
 # the openmpi half once for each -- and nothing for a cluster-wide target.
 want "casper's hpcg set is the openmpi half, for each node type's target" \
