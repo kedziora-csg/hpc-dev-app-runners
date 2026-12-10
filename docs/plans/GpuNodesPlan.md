@@ -2,8 +2,8 @@
 
 Status: **proposed 2026-10-30. Steps 1 and 2 done, step 3 mostly done
 (2026-11-09). Step 4: `stream` on the CPU nodes done and measured
-(2026-12-08), with aocc and gcc16 added (2026-12-10); `nvstream`, `nvhpl`
-and `hpl` next, then step 5.** Step 0 ran the same day
+(2026-12-08), with aocc and gcc16 added (2026-12-10); `nvstream` on the
+A100s done (2026-12-10); `nvhpl` and `hpl` next, then step 5.** Step 0 ran the same day
 on `deg0051` (job 8018411), and its results are under step 0 below. The CUDA
 path works from inside the image. Each rank's GPU must be chosen by NUMA
 domain, not by local rank. GPU-aware Cray MPICH works through the ABI shim,
@@ -1303,6 +1303,39 @@ McCalpin's own code on the CPU gives the closer comparison.
     slowest rank's Triad.
   - Results are labelled as NVIDIA's variant of STREAM, as McCalpin's rule 3b
     asks.
+  - **Done, 2026-12-10.** As designed, with these specifics:
+    - **The install** (D8): `sites/ncar/install_nvidia_hpc_benchmarks.sh`
+      holds NVIDIA's two URLs and the archives' sha256, downloads, checks
+      and unpacks. Installed in `/glade/work/kedziora/nvidia-hpc-benchmarks/`
+      (fresh downloads matched the August copies' checksums). Derecho
+      declares it as `host_software: nvidia_hpc_benchmarks`, the `cuda12`
+      tree, mounted at `/opt/nvidia-hpc-benchmarks` -- step 3's last
+      `host_software` item.
+    - **Contract-only images** (D3, the open question of step 2): an app
+      says so with `apps/<app>/contract-only`, which `sitefile` reads. Its
+      tag names no target and its build gets no target flags:
+      `leap-nvhpc-{mpich,openmpi}-cuda-nvstream`, on the 26.11 `-cuda`
+      bases (app workflow run 48626483970). `validate` accepts their empty
+      `hpcdev.target` and `hpcdev.gpu_target` on `a100`.
+    - **The arrays**: 2^28 elements a GPU, the largest power of two whose
+      three arrays fit in a quarter of its 40 GB; `stream_test` reports
+      16384 MB allocated. It checks no results, so `valid=true` says only
+      that every GPU printed its table.
+    - **The sweep** (`derecho-nvstream`, jobs 8474775-76, 1 node, 4 ranks
+      x 16 cores, one a GPU on its NUMA domain; 6 runs, all valid, every
+      placement ok, a kernel on 4/4 GPUs), GB/s, median of 3:
+
+      | image | Copy | Scale | Add | Triad | slowest GPU's Triad |
+      |---|---|---|---|---|---|
+      | nvhpc + mpich, `-cuda` | 5614.9 | 5608.3 | 5530.7 | **5529.8** | 1380.6 |
+      | nvhpc + openmpi, `-cuda` | 5615.3 | 5608.3 | 5531.9 | **5534.3** | 1381.2 |
+
+      1.38 TB/s Triad a GPU, 89% of the A100's 1555 GB/s, as in step 0's
+      hand-run check; 5.53 TB/s a node, 16.1 times a CPU node's best (344
+      GB/s, `half` with streaming stores). The MPI family does not matter:
+      `stream_test` is not an MPI program, and both archives' binaries
+      have one sha256. The GPU driver is now 595.91.07 (580.65 in October).
+      Results in `/glade/derecho/scratch/kedziora/hpc-dev-app-runners-results/2026-12-nvstream/`.
 - **`nvhpl` (A100 nodes): HPL-NVIDIA 26.02.04** (`xhpl`, from the archive, D8),
   one rank per GPU.
   - `prepare` writes `HPL.dat` from the archive's `sample-dat/HPL-<n>GPUs.dat`
