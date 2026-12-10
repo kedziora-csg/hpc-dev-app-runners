@@ -1,0 +1,2 @@
+# Derived: 1 rank x 8 threads over 128 cores, one per 16th core.  Eight
+# threads reach eight L3 groups, all they can: nothing may fire.

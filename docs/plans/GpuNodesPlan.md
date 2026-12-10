@@ -1272,9 +1272,11 @@ McCalpin's own code on the CPU gives the closer comparison.
         to the node is ranks x cores a rank, `validate` refuses a span
         narrower than the threads or a wider one bound other than spread,
         and the placement check judges straddling by the span. A new rule,
-        `spread_short`, fails a spread rank whose threads reach fewer L3
-        groups than its span holds (`fixtures/spread_half_mpich.out`,
-        captured from this sweep, and two derived from it).
+        `spread_short`, fails any spread rank whose threads reach fewer L3
+        groups than its span holds, or than it has threads when it has
+        fewer (`fixtures/spread_half_mpich.out`, captured from this sweep,
+        and five derived: an SMT placement and a thin spread are no
+        failure, and one well-spread rank does not hide a packed one).
     - **Where these results are.** Every results directory named in
       this step (`derecho-stream*/`, `derecho-hpcg-qopenmp/`) is under
       `/glade/derecho/scratch/kedziora/hpc-dev-app-runners-results/2026-12-stream/`,

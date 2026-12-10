@@ -1,0 +1,43 @@
+# schema           1
+# date             2026-12-10T16:56:57Z
+# site             ncar
+# cluster          derecho
+# subcluster       cpu
+# host             dec0298
+# job_id           8473533.desched1
+# harness_sha      f716b8d
+# harness_dirty    false
+# pbs_place        scatter:exclhost
+# pbs_select       1:ncpus=128:mpiprocs=128:ompthreads=1:mem=230GB
+# nodes            1
+# image            /glade/derecho/scratch/kedziora/hpc-dev-app-runners/sif/leap-gcc16-mpich-stream-znver3.sif
+# image_digest     sha256:5f247c6f6d1c0be7f1ad0d83b9ba719aefd8ee5c8e860d790ca1a7d9800e8aa4
+# compiler         gcc16
+# mpi_family       mpich
+# config           half-standard
+# omp_variant      spread
+# variant          standard (STREAM_KERNELS=standard)
+# ranks_per_node   1
+# threads          8
+# cores_per_rank   128
+# omp              OMP_PROC_BIND=spread OMP_PLACES=cores
+# launcher         /glade/derecho/scratch/kedziora/hpc-dev-app-runners-results/2026-12-compilers/derecho-stream-half/leap-gcc16-mpich-stream-znver3/apptainer-launch-derecho-mpich.sh
+# mpiexec          mpiexec -n 1 -ppn 1 --cpu-bind core -d 128 /glade/derecho/scratch/kedziora/hpc-dev-app-runners-results/2026-12-compilers/derecho-stream-half/leap-gcc16-mpich-stream-znver3/apptainer-launch-derecho-mpich.sh /container/bin/report_placement
+MPI VERSION    : CRAY MPICH version 8.1.32.110 (ANL base 3.4a2)
+MPI BUILD INFO : Thu Feb 06 22:55 2025 (git hash f9c5634) (CH4)
+# exe /container/bin/report_placement
+# mpi MPI VERSION    : CRAY MPICH version 8.1.32.110 (ANL base 3.4a2)
+# thread_level requested=FUNNELED provided=FUNNELED
+# openmp 202111 procbind spread | ranks 1 | topology sysfs | mpiname dec0298
+# env OMP_NUM_THREADS=64 OMP_PROC_BIND=spread OMP_PLACES=cores PBS_JOBID=8473533.desched1
+csv: rank,thread,nthreads,host,cpu,core,socket,numa,l3,place,nallowed,affinity
+csv: 0,0,8,dec0298,0,0,0,0,0,0,2,"0,128"
+csv: 0,1,8,dec0298,16,16,0,1,16,16,2,"16,144"
+csv: 0,2,8,dec0298,32,32,0,2,32,32,2,"32,160"
+csv: 0,3,8,dec0298,48,48,0,3,48,48,2,"48,176"
+csv: 0,4,8,dec0298,64,64,1,4,64,64,2,"64,192"
+csv: 0,5,8,dec0298,80,80,1,5,80,80,2,"80,208"
+csv: 0,6,8,dec0298,96,96,1,6,96,96,2,"96,224"
+csv: 0,7,8,dec0298,112,112,1,7,112,112,2,"112,240"
+# app_argv         /container/bin/stream_mpi 
+# app_sha256       2788faf8b69f5d34b007ac1c242828c583f26342188789c2f9b67bb987fccb34

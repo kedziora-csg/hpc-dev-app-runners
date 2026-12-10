@@ -1,0 +1,3 @@
+# Derived: 16 ranks x 16 threads, each rank on 8 cores with both SMT
+# siblings working, under a current header (span 16 = threads).  An SMT
+# placement is no spread: nothing may fire.
