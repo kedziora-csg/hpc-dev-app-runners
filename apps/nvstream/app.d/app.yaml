@@ -44,7 +44,8 @@ notes: |
   so it allocates more than the three arrays.  At HPCRUN_SCALE=smoke, 2^24.
 
   stream_test checks no results, so valid=true here says only that every
-  rank's GPU printed its table.
+  rank's GPU printed its table: HPCRUN_RANKS of them, so an empty or missing
+  rank<N>.out is valid=false.
 
   Each rank writes its own output, rank<N>.out, through the rank_run wrapper,
   so four copies do not interleave in one app.out.  extract reads them all.
