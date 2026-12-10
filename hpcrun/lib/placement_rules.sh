@@ -71,4 +71,11 @@ placement_rules () {
     rule socket_straddle   fail  '(( max_sock > min_sock ))' \
         'a rank spans %d socket(s); %d would do for %d core(s)' \
         max_sock min_sock max_core
+    # A rank bound to more cores than it has threads (cores_per_rank) must
+    # spread them over the L3 groups of its span -- every one, or one per
+    # thread when it has fewer threads than groups.  Packed, it is a smaller
+    # placement.  Judged rank by rank (check_placement.sh).
+    rule spread_short      fail  '(( spread_short > 0 ))' \
+        '%d rank(s) spread over %d cores reach fewer than %d L3 group(s)' \
+        spread_short span_core spread_need
 }

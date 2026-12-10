@@ -154,6 +154,11 @@
           "threads": {
             "type": "integer",
             "minimum": 1
+          },
+          "cores_per_rank": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "The cores each rank is bound to, when that is more than its threads: 1 rank x 64 threads over 128 cores is one thread on every other core, four to each of Derecho's CCDs, which feeds the memory controllers with half the threads. Omitted, it is threads. ranks_per_node x cores_per_rank is the product held to the node's core count, and the OMP variant must bind spread: close would pack the threads onto the first cores of the span."
           }
         }
       }

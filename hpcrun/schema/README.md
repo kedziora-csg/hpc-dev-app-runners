@@ -89,6 +89,7 @@ A placement states only what it ASKS for. What it should get -- L3, NUMA and soc
 
 | key | type | required | constraints | meaning |
 | --- | --- | --- | --- | --- |
+| `cores_per_rank` | integer |  | at least 1 | The cores each rank is bound to, when that is more than its threads: 1 rank x 64 threads over 128 cores is one thread on every other core, four to each of Derecho's CCDs, which feeds the memory controllers with half the threads. Omitted, it is threads. ranks_per_node x cores_per_rank is the product held to the node's core count, and the OMP variant must bind spread: close would pack the threads onto the first cores of the span. |
 | `name` | string | yes | matches `/^[A-Za-z0-9][A-Za-z0-9_.-]*$/` |  |
 | `ranks_per_node` | integer | yes | at least 1 |  |
 | `threads` | integer | yes | at least 1 |  |
@@ -224,7 +225,7 @@ What one cluster provides, stated once and split across two files. sites/<site>.
 | `description` | string |  |  | What this machine is, for whoever reads a results directory a year from now. Copied into the generated block as a comment. |
 | [`host_libraries`](#clusterhost_libraries) | object |  | no other keys | Libraries this cluster provides on the host that an experiment may put in place of the container's own, by name -- the way mpi: puts the host's MPI in. A variant names one with host_library:, and the runner preloads it inside the container for that variant's cells and sets its env. Declared here, once, because the paths are this machine's and change when it is updated; an experiment names only the library. Nothing is added to the image. |
 | [`host_software`](#clusterhost_software) | object |  | no other keys | Software this cluster installs on the host for a container to use, by name: an app's requires.host_software names it, and the launcher binds it into the container for that app's jobs. For software that may not travel in an image -- NVIDIA's HPC-Benchmarks, whose license forbids redistribution -- and for libraries the site maintains, such as the NCCL of its nvhpc module. Declared here, once, because the paths are this machine's; the app names only what it needs. A job's run.meta records each one's name, version and path, and the sha256 of the app's binary, because the image digest no longer says what ran. |
-| [`images`](#clusterimages) | object |  | no other keys | The images this cluster runs, stated as axes rather than as a list: every compiler crossed with every MPI family, on one OS. hpcrun/sitegen turns it into sites/<site>/<cluster>/images.mk, which sif/Makefile includes, so `make <cluster>` builds the base set and `make <cluster>-<app>` each app set; an experiment's images.set names the same sets. A cluster file only: a site file carrying it is refused, because two clusters of one site rarely want the same images and a list inherited from the site would be concatenated, not replaced. |
+| [`images`](#clusterimages) | object |  | no other keys | The images this cluster runs, stated as axes rather than as a list: every compiler crossed with every MPI family, on one OS, less what exclude drops. hpcrun/sitegen turns it into sites/<site>/<cluster>/images.mk, which sif/Makefile includes, so `make <cluster>` builds the base set and `make <cluster>-<app>` each app set; an experiment's images.set names the same sets. A cluster file only: a site file carrying it is refused, because two clusters of one site rarely want the same images and a list inherited from the site would be concatenated, not replaced. |
 | [`modules`](#clustermodules) | object |  | no other keys | The module environment, which is the one thing every job here must do identically and the thing that was copied into five PBS scripts before this file existed. |
 | [`mpi`](#clustermpi) | object |  | no other keys | One entry per container MPI family this site can host. A family absent here is one this machine cannot run, which the runner reports as such rather than attempting and failing inside the container. |
 | [`node`](#clusternode) | object |  | no other keys | What one compute node has. FALLBACKS, not measurements: the job probes lscpu and topology.json carries its answer. These are what can be known before there is a node to ask, which is the only moment an illegal ranks x threads is still cheap to reject. |
@@ -305,16 +306,27 @@ One install.
 
 #### `cluster.images`
 
-The images this cluster runs, stated as axes rather than as a list: every compiler crossed with every MPI family, on one OS. hpcrun/sitegen turns it into sites/<site>/<cluster>/images.mk, which sif/Makefile includes, so `make <cluster>` builds the base set and `make <cluster>-<app>` each app set; an experiment's images.set names the same sets. A cluster file only: a site file carrying it is refused, because two clusters of one site rarely want the same images and a list inherited from the site would be concatenated, not replaced.
+The images this cluster runs, stated as axes rather than as a list: every compiler crossed with every MPI family, on one OS, less what exclude drops. hpcrun/sitegen turns it into sites/<site>/<cluster>/images.mk, which sif/Makefile includes, so `make <cluster>` builds the base set and `make <cluster>-<app>` each app set; an experiment's images.set names the same sets. A cluster file only: a site file carrying it is refused, because two clusters of one site rarely want the same images and a list inherited from the site would be concatenated, not replaced.
 
 | key | type | required | constraints | meaning |
 | --- | --- | --- | --- | --- |
 | `apps` | list of string |  | no duplicates | Apps built on top of the base set, one set of images each: <os>-<compiler>-<mpi>-<app>.sif, named <cluster>-<app>. |
 | `compilers` | list of string | yes | at least 1 entry, no duplicates | Container compiler tags. Each must be a key of modules.compiler_map: the host MPI that displaces the container's is loaded to match the compiler, so a compiler with no host module is an image no job here can run. |
+| [`exclude`](#clusterimagesexclude) | list of object |  | at least 1 entry | Combinations of the crossing not to build or run, as the factory's matrix states its own. An entry drops every image that matches each key it states: {compiler: gcc16, mpi: openmpi} drops that base image and every app on it; one with app drops only those apps' images, which is how a compiler under trial is built for one app. Every name must be one the images: block lists. |
 | [`march`](#clusterimagesmarch) | object |  | no other keys | How each compiler family spells target, passed to the app build as APP_MARCH_FLAGS. default covers every family not named; a family whose compiler spells it differently gets its own entry -- nvhpc takes -tp=zen3, and ignores -march= without a word. Required with target, and only with it. |
 | `mpi` | list of `openmpi` \| `mpich` \| `mpich3` | yes | at least 1 entry, no duplicates | Container MPI families. Each must be listed under mpi:, which is what says this cluster can host it -- why Casper's set has no mpich. |
 | `os` | string | yes | matches `/^[a-z][a-z0-9]*$/` | The container OS, the first word of every image name. The one closest to the host's own userspace -- leap for Derecho's SLE 15. |
 | `target` | string |  | matches `/^[a-z0-9][a-z0-9_]*$/` | The microarchitecture the app images are built for, named after the microarchitecture and not the cluster (znver3, cascadelake). It becomes part of every app image's tag and .sif name -- leap-oneapi-mpich-hpcg-znver3 -- so one tag means one build. A sub-cluster may state its own, which replaces this one for its node type; a cluster whose sub-clusters all do states none here. Omit it, with march, for app images built at the base image's own flags. Two clusters or sub-clusters naming one target must spell its march identically; hpcrun/sitegen --check refuses otherwise. |
+
+##### `cluster.images.exclude`
+
+Combinations of the crossing not to build or run, as the factory's matrix states its own. An entry drops every image that matches each key it states: {compiler: gcc16, mpi: openmpi} drops that base image and every app on it; one with app drops only those apps' images, which is how a compiler under trial is built for one app. Every name must be one the images: block lists.
+
+| key | type | required | constraints | meaning |
+| --- | --- | --- | --- | --- |
+| `app` | any |  |  | An app of images.apps, or a list of them. Without it the entry drops the base image too. |
+| `compiler` | any |  |  | A compiler tag of images.compilers, or a list of them. |
+| `mpi` | any |  |  | An MPI family of images.mpi, or a list of them. |
 
 ##### `cluster.images.march`
 

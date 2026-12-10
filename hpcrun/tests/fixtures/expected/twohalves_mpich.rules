@@ -1,0 +1,3 @@
+# Derived: 2 ranks x 32 threads over 64 cores each; rank 1 packed onto
+# four of its eight L3 groups.  Judged rank by rank, not by the widest.
+spread_short

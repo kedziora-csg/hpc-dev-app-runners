@@ -259,14 +259,31 @@ want "a hand-edited images.mk fails --check" 1 "$?"
 cp "${TMP}/images.mk.keep" ../sites/ncar/casper/images.mk
 
 # The six, in the order the Makefile listed them by hand before 4.7c, so the
-# jobs of an existing sweep keep their order; then the a100's two -cuda bases.
-want "derecho's base set is the six, mpich first, then the a100's -cuda pair" \
-    "leap-oneapi-mpich.sif leap-gcc14-mpich.sif leap-nvhpc-mpich.sif leap-oneapi-openmpi.sif leap-gcc14-openmpi.sif leap-nvhpc-openmpi.sif leap-nvhpc-mpich-cuda.sif leap-nvhpc-openmpi-cuda.sif" \
+# jobs of an existing sweep keep their order, each MPI family followed by the
+# compilers under trial; gcc16 with openmpi is excluded, as the factory builds
+# no such image.  Then the a100's two -cuda bases.
+want "derecho's base set is the six and the trial's, less the excluded pair" \
+    "leap-oneapi-mpich.sif leap-gcc14-mpich.sif leap-nvhpc-mpich.sif leap-aocc-mpich.sif leap-gcc16-mpich.sif leap-oneapi-openmpi.sif leap-gcc14-openmpi.sif leap-nvhpc-openmpi.sif leap-aocc-openmpi.sif leap-nvhpc-mpich-cuda.sif leap-nvhpc-openmpi-cuda.sif" \
     "$(cd ../sif && make --no-print-directory echo-derecho)"
+# An exclude entry with an app drops only that app's images; without one, the
+# base and everything on it.  A name the block does not list is a typo.
+want "images.exclude drops by app, and by base with everything on it" \
+    "hpcg 6 stream 9 gcc16-openmpi none | 2" \
+    "$(python3 -c 'import sys
+sys.path.insert(0, ".")
+from benchlib import sitefile
+sf = sitefile.load("derecho")
+s = sitefile.image_sets(sf, "cpu")
+print("hpcg", len(s["derecho-hpcg"]), "stream", len(s["derecho-stream"]),
+      "gcc16-openmpi", "none" if not [i for v in s.values() for i in v
+                                       if "gcc16-openmpi" in i] else "some", "|",
+      end=" ")
+sf.data["images"]["exclude"].append({"compiler": "gcc61", "app": "hpgc"})
+print(len([p for p in sitefile.cross_checks(sf.data) if "exclude" in p]))')"
 # A sub-cluster's images: replaces the cluster's key by key: the cpu nodes run
-# the six, the a100 nodes only nvhpc on -cuda bases, and no CPU app.
+# the nine, the a100 nodes only nvhpc on -cuda bases, and no CPU app.
 want "derecho's base set on each node type is its own" \
-    "cpu 6 derecho-blas,derecho-heffte,derecho-hpcg,derecho-stream | a100 leap-nvhpc-mpich-cuda.sif leap-nvhpc-openmpi-cuda.sif -" \
+    "cpu 9 derecho-blas,derecho-heffte,derecho-hpcg,derecho-stream | a100 leap-nvhpc-mpich-cuda.sif leap-nvhpc-openmpi-cuda.sif -" \
     "$(python3 -c 'import sys
 sys.path.insert(0, ".")
 from benchlib import sitefile
@@ -656,6 +673,23 @@ case_exit "images in per_job is invalid (3)"      3 "$(printf '%s\n' "${base}" |
 case_exit "an uncrossed axis is invalid (3)"      3 "$(printf '%s\n' "${base}" | sed 's/matrix: \[images, apps, placements\]/matrix: [images, apps]/;s/threads: 1}\]/threads: 1}, {name: ccd, ranks_per_node: 16, threads: 8}]/')"
 case_exit "a bad geometry is geometry-rejected (4)" 4 "$(printf '%s\n' "${base}" | sed 's/threads: 1}/threads: 3}/')"
 case_exit "allow_undersubscribed permits it (0)"  0 "$(printf '%s\n' "${base}" | sed 's/threads: 1}/threads: 3}/;s/defaults: {nodes: 1}/defaults: {nodes: 1, allow_undersubscribed: true}/')"
+# cores_per_rank: fewer threads spread over more cores.  The product held to
+# the node is ranks x cores a rank, and only spread binding spreads them.
+spread_case="$(printf '%s\n' "${base}" | sed 's/ranks_per_node: 128, threads: 1}/ranks_per_node: 1, threads: 64, cores_per_rank: 128}/')
+omp_variants: [{name: spread, OMP_PROC_BIND: spread, OMP_PLACES: cores}]"
+case_exit "64 threads spread over 128 cores is legal (0)" 0 "${spread_case}"
+case_exit "...but not bound close (4)"           4 "$(printf '%s\n' "${spread_case}" | sed 's/OMP_PROC_BIND: spread/OMP_PROC_BIND: close/')"
+case_exit "...nor over 64 cores of 128 (4)"      4 "$(printf '%s\n' "${spread_case}" | sed 's/cores_per_rank: 128/cores_per_rank: 64/;s/threads: 64/threads: 32/')"
+case_exit "...nor narrower than its threads (4)" 4 "$(printf '%s\n' "${spread_case}" | sed 's/threads: 64, cores_per_rank: 128/threads: 128, cores_per_rank: 64/')"
+printf '%s\n' "${spread_case}" > "${TMP}/case.yaml"
+want "the job binds a rank to its span, and runs its threads" \
+    "THREADS=64 CORES_PER_RANK=128 | ncpus=128" \
+    "$(./submit "${TMP}/case.yaml" --dry-run --account X --results-dir "${TMP}/spread" >/dev/null 2>&1
+       f="$(ls "${TMP}"/spread/*/job.env | head -1)"
+       printf 'THREADS=%s CORES_PER_RANK=%s | ' \
+           "$(sed -n "s/^HPCRUN_CELL_0_THREADS='*\([0-9]*\)'*/\1/p" "${f}")" \
+           "$(sed -n "s/^HPCRUN_CELL_0_CORES_PER_RANK='*\([0-9]*\)'*/\1/p" "${f}")"
+       grep -o 'ncpus=[0-9]*' "$(dirname "${f}")/job.pbs" | head -1)"
 case_exit "a missing .sif is image-missing (5)"   5 "$(printf '%s\n' "${base}" | sed 's/leap-oneapi-mpich-hpcg-znver3.sif/nosuch.sif/')"
 ./validate no-such-experiment >/dev/null 2>&1
 want "an unknown experiment name is config-invalid (3)" 3 "$?"

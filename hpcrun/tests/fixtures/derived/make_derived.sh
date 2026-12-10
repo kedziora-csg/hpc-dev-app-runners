@@ -57,7 +57,8 @@
 #                       -> l3_straddle, numa_straddle, socket_straddle
 #
 # Between them these six cover every rule in placement_rules.sh except
-# partial_core and oversubscription, which the two captured traps already cover.
+# partial_core and oversubscription, which the two captured traps already cover,
+# and spread_short, which packedhalf_mpich.out below covers.
 #
 # Derecho's core->group mapping, used to keep offset_mpich.out self-consistent
 # with fixtures/topology.json:  socket = core/64,  numa = core/16,  l3 = core/8.
@@ -152,6 +153,117 @@ derive smt256_mpich.out     smt256
 derive unbound_mpich.out    unbound
 derive splitmask_mpich.out  splitmask
 derive offset_mpich.out     offset
+
+#-------------------------------------------------------------------------------
+# From ../spread_half_mpich.out, a captured 1 x 64 threads over 128 cores:
+#
+#   nospan_mpich.out      the same run with its `# cores_per_rank` header line
+#                         dropped, as a report from before the key existed
+#                         would read: 64 threads that cross both sockets.
+#                        -> l3_straddle, numa_straddle, socket_straddle
+#
+#   packedhalf_mpich.out  the span kept, but every thread moved to core t, as
+#                         close binding would have put them: cores 0-63, one
+#                         socket, eight of the sixteen L3 groups the span
+#                         holds.                               -> spread_short
+#-------------------------------------------------------------------------------
+half="${HERE}/../spread_half_mpich.out"
+[ -f "${half}" ] || { echo "missing ${half}" >&2; exit 1; }
+grep -v '^# cores_per_rank ' "${half}" > "${HERE}/nospan_mpich.out"
+echo "wrote nospan_mpich.out"
+awk -v stride=128 '
+    /^MPI rank / {
+        for (i = 1; i <= NF; i++) if ($i == "thread") { split($(i + 1), t, "/"); c = t[1] + 0 }
+        for (i = 1; i <= NF; i++) {
+            if ($(i - 1) == "cpu" || $(i - 1) == "core") $i = c
+            if ($(i - 1) == "socket")   $i = int(c / 64)
+            if ($(i - 1) == "numa")     $i = int(c / 16)
+            if ($(i - 1) == "l3")       $i = int(c / 8) * 8
+            if ($(i - 1) == "affinity") $i = c "," (c + stride)
+        }
+        print; next
+    }
+    /^csv: [0-9]/ {
+        line = substr($0, 6); q = index(line, "\"")
+        split(substr(line, 1, q - 1), f, ",")
+        c = f[2] + 0
+        f[5] = c; f[6] = c; f[7] = int(c / 64); f[8] = int(c / 16); f[9] = int(c / 8) * 8
+        out = f[1]; for (i = 2; i <= 11; i++) out = out "," f[i]
+        printf "csv: %s,\"%d,%d\"\n", out, c, c + stride
+        next
+    }
+    { print }
+' "${half}" > "${HERE}/packedhalf_mpich.out"
+echo "wrote packedhalf_mpich.out"
+
+#-------------------------------------------------------------------------------
+# Three more, for spread_short's limits (Copilot's review of #14):
+#
+#   twohalves_mpich.out   2 ranks x 32 threads, cores_per_rank 64: rank 0 on
+#                         every other core of socket 0, as asked; rank 1
+#                         packed onto cores 64-95, four of its eight L3
+#                         groups.  The well-spread rank must not hide the
+#                         packed one.                          -> spread_short
+#
+#   eightwide_mpich.out   1 rank x 8 threads over all 128 cores, one thread on
+#                         each 16th core: eight L3 groups of sixteen, which is
+#                         all eight threads can reach.          -> no rules
+#
+#   smt8x2_mpich.out      16 ranks x 16 threads on one node, as --cpu-bind
+#                         core -d 16 binds an SMT product: each rank on 8
+#                         cores, both siblings of each working.  With the
+#                         header a current runner writes (`# threads 16`,
+#                         `# cores_per_rank 16`): there the span counts CPUs,
+#                         two to a core, and is no spread.      -> no rules
+#-------------------------------------------------------------------------------
+reshape () {   # reshape <dst> <threads> <span> <awk: sets keep, r, c from c0>
+    local dst="${HERE}/$1" nthr="$2" span="$3" body="$4"
+    awk -v stride=128 -v nthr="${nthr}" -v span="${span}" '
+        function place (c) {
+            f[5] = c; f[6] = c; f[7] = int(c / 64); f[8] = int(c / 16)
+            f[9] = int(c / 8) * 8
+        }
+        /^# threads /        { printf "# threads          %d\n", nthr; next }
+        /^# cores_per_rank / { printf "# cores_per_rank   %d\n", span; next }
+        /^# ranks /          { next }
+        /^MPI rank /         { next }
+        /^csv: [0-9]/ {
+            line = substr($0, 6); q = index(line, "\"")
+            split(substr(line, 1, q - 1), f, ",")
+            c0 = f[6] + 0; keep = 0
+            '"${body}"'
+            if (!keep) next
+            f[1] = r; f[2] = t[r]++; f[3] = nthr; place(c)
+            out = f[1]; for (i = 2; i <= 11; i++) out = out "," f[i]
+            printf "csv: %s,\"%d,%d\"\n", out, c, c + stride
+            next
+        }
+        { print }
+    ' "${half}" > "${dst}"
+    echo "wrote ${dst##*/}"
+}
+# spread_half's threads sit on the even cores, c0 = 0, 2, ..., 126.
+reshape twohalves_mpich.out 32 64 \
+    'keep = 1; if (c0 < 64) { r = 0; c = c0 } else { r = 1; c = 64 + (c0 - 64) / 2 }'
+reshape eightwide_mpich.out 8 128 \
+    'if (c0 % 16 == 0) { keep = 1; r = 0; c = c0 }'
+awk -v stride=128 '
+    /^# env / { print "# threads          16"; print "# cores_per_rank   16"; print; next }
+    /^MPI rank / { next }
+    /^csv: [0-9]/ {
+        line = substr($0, 6); q = index(line, "\"")
+        split(substr(line, 1, q - 1), f, ",")
+        r = f[1] + 0; t = f[2] + 0
+        c = r * 8 + int(t / 2)
+        f[4] = "dec0153"; f[5] = c + (t % 2) * stride; f[6] = c
+        f[7] = int(c / 64); f[8] = int(c / 16); f[9] = int(c / 8) * 8
+        out = f[1]; for (i = 2; i <= 11; i++) out = out "," f[i]
+        printf "csv: %s,\"%d,%d\"\n", out, c, c + stride
+        next
+    }
+    { print }
+' "${src}" > "${HERE}/smt8x2_mpich.out"
+echo "wrote smt8x2_mpich.out"
 
 # The checker resolves topology.json from the directory of the report file, so
 # the derived fixtures need their own copy for the tests to stay hermetic.

@@ -24,16 +24,22 @@ images:
 apps:
   - name: stream
 
-# ranks_per_node x threads == 128, as in derecho-hpcg.yaml.
+# ranks_per_node x cores a rank == 128, as in derecho-hpcg.yaml.  half
+# spreads 64 threads over all 128 cores: every other core, four to each CCD,
+# which reaches the memory controllers with half the threads.
 placements:
   - {name: node,    ranks_per_node: 1,   threads: 128}  # the run rules' configuration
+  - {name: half,    ranks_per_node: 1,   threads: 64, cores_per_rank: 128}
   - {name: socket,  ranks_per_node: 2,   threads: 64}   # one EPYC 7763
   - {name: numa,    ranks_per_node: 8,   threads: 16}   # one NUMA domain (NPS4)
   - {name: ccd,     ranks_per_node: 16,  threads: 8}    # one CCD / L3
   - {name: pureMPI, ranks_per_node: 128, threads: 1}    # one core per rank
 
+# spread, which half needs.  With as many threads as cores in a rank, as in
+# every other placement, spread and close both put thread i on core i of the
+# rank's span (the sweeps before 2026-12-10 ran close, as "percore").
 omp_variants:
-  - {name: percore, OMP_PROC_BIND: close, OMP_PLACES: cores}
+  - {name: spread, OMP_PROC_BIND: spread, OMP_PLACES: cores}
 
 # McCalpin's kernels, and the same kernels asking for streaming stores
 # through OpenMP's nontemporal clause (apps/stream/stream_tuned.c).  Which

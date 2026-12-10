@@ -1,0 +1,7 @@
+# Captured on Derecho 2026-12-10 (job 8473533): 1 rank x 64 threads bound to
+# all 128 cores (cores_per_rank 128) under OMP_PROC_BIND=spread -- one thread
+# on every other core, four to each CCD, both sockets.
+#
+# Nothing may fire.  The rank straddles both sockets because its span does,
+# which is what the placement asked for; judging it by its 64 threads alone
+# would fail it as socket_straddle.

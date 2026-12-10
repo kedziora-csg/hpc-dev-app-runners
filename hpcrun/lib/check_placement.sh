@@ -111,13 +111,24 @@ _placement_want_smt () {
 # phase 1 needs to put a placement block into results.jsonl.
 #-------------------------------------------------------------------------------
 placement_facts () {
-    local f="$1" places want_smt
+    local f="$1" places want_smt span asked
     [ -f "${f}" ] || return 1
 
     load_topology "${f}"
     places="$(_placement_places "${f}")"
     want_smt="$(_placement_want_smt "${places}")"
     [ "${TOPO_SMT_LAYOUT}" = "unknown" ] && want_smt=0
+    # The cores each rank was bound to, from the report's header: more than its
+    # threads when the placement spreads them (1 x 64 over 128 cores).  Absent
+    # in older reports, where the span is the threads' own cores.
+    span="$(sed -n 's/^# cores_per_rank  *\([0-9][0-9]*\).*/\1/p' "${f}" | head -1)"
+    # Only a span WIDER than the threads is a spread.  The runner writes the
+    # span for every placement, and in an SMT placement (16 x 16 on 128 cores)
+    # it counts CPUs, two to a core, not the physical cores the checks count.
+    asked="$(sed -n 's/^# threads  *\([0-9][0-9]*\).*/\1/p' "${f}" | head -1)"
+    if [ -n "${span}" ] && [ -n "${asked}" ] && [ "${span}" -le "${asked}" ]; then
+        span=""
+    fi
 
     grep '^csv: ' "${f}" 2>/dev/null | awk \
         -v smt="${TOPO_SMT}" \
@@ -127,6 +138,7 @@ placement_facts () {
         -v cores_per_numa="${TOPO_CORES_PER_NUMA}" \
         -v cores_per_socket="${TOPO_CORES_PER_SOCKET}" \
         -v want_smt="${want_smt}" \
+        -v span="${span:-0}" \
         -v places="${places}" '
     function ceil (a, b) { return (b > 0) ? int((a + b - 1) / b) : 0 }
 
@@ -172,6 +184,7 @@ placement_facts () {
         # Threads per PHYSICAL core -- the oversubscription signal.
         occ[host "|" core]++
 
+        rthr[rank]++
         rcore[rank "|" core] = 1; rl3[rank "|" l3] = 1
         rnuma[rank "|" nu]   = 1; rsock[rank "|" sock] = 1
 
@@ -227,9 +240,24 @@ placement_facts () {
         # group SIZES come from the probe, never from the run -- a run that does
         # not fill a node touches only part of each group and measuring the size
         # from it would under-count, then call the result optimal.
-        min_l3   = ceil(max_core, cores_per_l3)
-        min_numa = ceil(max_core, cores_per_numa)
-        min_sock = ceil(max_core, cores_per_socket)
+        # A rank asked to spread its threads over a wider span is judged by
+        # the span: 64 threads over 128 cores cannot avoid both sockets.
+        span_core = (span > max_core) ? span : max_core
+        min_l3   = ceil(span_core, cores_per_l3)
+        min_numa = ceil(span_core, cores_per_numa)
+        min_sock = ceil(span_core, cores_per_socket)
+
+        # A spread rank should reach every L3 group of its span, or one per
+        # thread when it has fewer threads than the span has groups.  Judged
+        # rank by rank: one well-spread rank must not hide a packed one.
+        if (span > 0) {
+            for (k in ranks) {
+                need = ceil(span, cores_per_l3)
+                if (rthr[k] < need) need = rthr[k]
+                if (need > spread_need) spread_need = need
+                if (nl3[k] < need) spread_short++
+            }
+        }
 
         printf "rows=%d\n",             rows
         printf "ranks=%d\n",            nranks
@@ -247,6 +275,9 @@ placement_facts () {
         printf "min_numa=%d\n",         min_numa
         printf "max_sock=%d\n",         max_sock
         printf "min_sock=%d\n",         min_sock
+        printf "span_core=%d\n",        span_core
+        printf "spread_short=%d\n",     spread_short + 0
+        printf "spread_need=%d\n",      spread_need + 0
         printf "strays=%d\n",           strays + 0
         printf "single=%d\n",           single + 0
         printf "wide=%d\n",             wide + 0

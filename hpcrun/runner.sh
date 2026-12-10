@@ -296,7 +296,7 @@ fi
 # L3, one rank per NUMA domain.  On Derecho that is exactly 128x1, 16x8 and
 # 8x16; on any other node it is the same three ideas, correctly sized.
 #-------------------------------------------------------------------------------
-cell_name=() cell_ppn=() cell_threads=() cell_omp=() cell_bind=() cell_places=()
+cell_name=() cell_ppn=() cell_threads=() cell_span=() cell_omp=() cell_bind=() cell_places=()
 cell_variant=() cell_hostlib=()
 
 if [ "${HPCRUN_CELL_COUNT:-0}" -gt 0 ] 2>/dev/null; then
@@ -305,6 +305,9 @@ if [ "${HPCRUN_CELL_COUNT:-0}" -gt 0 ] 2>/dev/null; then
         eval "cell_name+=(\"\${HPCRUN_CELL_${i}_NAME}\")"
         eval "cell_ppn+=(\"\${HPCRUN_CELL_${i}_RANKS_PER_NODE}\")"
         eval "cell_threads+=(\"\${HPCRUN_CELL_${i}_THREADS}\")"
+        # The cores a rank is bound to; its threads unless the placement
+        # spreads fewer threads over more cores.  Older job.env files lack it.
+        eval "cell_span+=(\"\${HPCRUN_CELL_${i}_CORES_PER_RANK:-\${HPCRUN_CELL_${i}_THREADS}}\")"
         eval "cell_omp+=(\"\${HPCRUN_CELL_${i}_OMP:-}\")"
         eval "cell_bind+=(\"\${HPCRUN_CELL_${i}_OMP_PROC_BIND:-}\")"
         eval "cell_places+=(\"\${HPCRUN_CELL_${i}_OMP_PLACES:-}\")"
@@ -319,6 +322,7 @@ else
         cell_name+=("${nm}")
         cell_ppn+=($(( TOPO_CORES_PER_NODE / depth )))
         cell_threads+=("${depth}")
+        cell_span+=("${depth}")
         cell_omp+=("${OMP_VARIANT:-default}")
         cell_bind+=("${OMP_PROC_BIND:-close}")
         cell_places+=("${OMP_PLACES:-cores}")
@@ -491,6 +495,7 @@ record_common () {
     result_str  placement.name           "$1"
     result_set  placement.ranks_per_node "$2"
     result_set  placement.threads        "$3"
+    result_set  placement.cores_per_rank "${span:-$3}"
     result_str  placement.omp_variant    "$4"
     # The variant and exactly what it set, so a row says what it ran under
     # without anyone reading the experiment file.  Not for the implicit one an
@@ -565,6 +570,7 @@ while [ "${idx}" -lt "${#cell_name[@]}" ]; do
     name="${cell_name[$idx]}"
     ppn="${cell_ppn[$idx]}"
     nthreads="${cell_threads[$idx]}"
+    span="${cell_span[$idx]}"
     omp_name="${cell_omp[$idx]}"
     omp_bind="${cell_bind[$idx]}"
     omp_places="${cell_places[$idx]}"
@@ -580,7 +586,7 @@ while [ "${idx}" -lt "${#cell_name[@]}" ]; do
     if [ -n "${omp_places}" ]; then export OMP_PLACES="${omp_places}";  else unset OMP_PLACES;  fi
 
     echo
-    echo "=== ${name}: ${ppn} ranks/node x ${nthreads} threads (${nranks} ranks)${omp_name:+, omp=${omp_name}}${variant_name:+, variant=${variant_name}} ==="
+    echo "=== ${name}: ${ppn} ranks/node x ${nthreads} threads$([ "${span}" != "${nthreads}" ] && echo " on ${span} cores") (${nranks} ranks)${omp_name:+, omp=${omp_name}}${variant_name:+, variant=${variant_name}} ==="
     [ -n "${variant_hostlib}" ] && echo "    host library: ${variant_hostlib}"
     [ "${#variant_env[@]}" -gt 0 ] && echo "    env: ${variant_env[*]}"
 
@@ -591,16 +597,16 @@ while [ "${idx}" -lt "${#cell_name[@]}" ]; do
     # the one the profile describes, and --cpu-bind depth packing from core 0
     # makes a wrong product look like a valid data point rather than an error.
     #---------------------------------------------------------------------------
-    product=$(( ppn * nthreads ))
+    product=$(( ppn * span ))
     legal_smt=$(( TOPO_CORES_PER_NODE * TOPO_SMT ))
     if [ "${product}" -ne "${TOPO_CORES_PER_NODE}" ] && \
        [ "${product}" -ne "${legal_smt}" ] && \
        [ "${HPCRUN_ALLOW_UNDERSUBSCRIBED:-false}" != true ]; then
-        echo "    skipped: ${ppn} x ${nthreads} = ${product} on a ${TOPO_CORES_PER_NODE}-core node"
+        echo "    skipped: ${ppn} x ${span} = ${product} on a ${TOPO_CORES_PER_NODE}-core node"
         echo "             (legal products: ${TOPO_CORES_PER_NODE}, or ${legal_smt} with SMT)"
         record_common "${name}" "${ppn}" "${nthreads}" "${omp_name}"
         result_set  skipped true
-        result_str  skip_reason "ranks x threads = ${product}, not ${TOPO_CORES_PER_NODE} or ${legal_smt}"
+        result_str  skip_reason "ranks x cores a rank = ${product}, not ${TOPO_CORES_PER_NODE} or ${legal_smt}"
         result_emit results.jsonl
         continue
     fi
@@ -609,7 +615,7 @@ while [ "${idx}" -lt "${#cell_name[@]}" ]; do
     # (mpich/mpich3) spells it -ppn N --cpu-bind core -d D; Open MPI has no
     # -ppn at all and spells the same request --map-by ppr:N:node:pe=D
     # --bind-to core.  See mpi_launch_flags in lib/make_apptainer_launcher.sh.
-    bound_flags="$(mpi_launch_flags "${mpi_family}" ${ppn} ${nthreads} bound)"
+    bound_flags="$(mpi_launch_flags "${mpi_family}" ${ppn} ${span} bound)"
 
     #---------------------------------------------------------------------------
     # Placement first, always, and once per cell: it cannot change between
@@ -629,6 +635,7 @@ while [ "${idx}" -lt "${#cell_name[@]}" ]; do
         ranks          "${nranks}" \
         ranks_per_node "${ppn}" \
         threads        "${nthreads}" \
+        cores_per_rank "${span}" \
         omp            "OMP_PROC_BIND=${OMP_PROC_BIND:-unset} OMP_PLACES=${OMP_PLACES:-unset}" \
         launcher       "${launcher}" \
         mpiexec        "mpiexec -n ${nranks} ${bound_flags} ${launcher} ${REPORT_EXE}"

@@ -1,0 +1,3 @@
+# Derived: the half run with its threads packed onto cores 0-63, as close
+# binding would put them, under a 128-core span.
+spread_short
