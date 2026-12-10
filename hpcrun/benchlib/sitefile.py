@@ -441,6 +441,13 @@ def cross_checks(data):
         out.append(
             "images.target %s is replaced by every sub-cluster's own, so nothing "
             "would be built for it; drop it, with its march" % images["target"])
+    for i, entry in enumerate(images.get("exclude") or []):
+        for key, axis in EXCLUDE_KEYS:
+            for name in _names(entry.get(key) or []):
+                if name not in (images.get(axis) or []):
+                    out.append("images.exclude[%d] names %s %s, which images.%s "
+                               "does not list, so it excludes nothing"
+                               % (i, key, name, axis))
     for compiler in images.get("compilers") or []:
         if compiler not in compiler_map:
             out.append(
@@ -1097,6 +1104,31 @@ def _suffix(target):
     return ("-" + target) if target else ""
 
 
+EXCLUDE_KEYS = (("compiler", "compilers"), ("mpi", "mpi"), ("app", "apps"))
+
+
+def _names(value):
+    return [value] if isinstance(value, str) else list(value)
+
+
+def excluded(images, compiler, family, app=None):
+    """Whether images.exclude drops this combination of the crossing.
+
+    An entry matches when every key it states names this image's value; an
+    entry with no app drops the base image and every app built on it, one
+    with an app drops only that app's images.  The factory's own matrix
+    excludes the same way (gcc16 with openmpi, which does not build).
+    """
+    have = {"compiler": compiler, "mpi": family, "app": app}
+    for entry in images.get("exclude") or []:
+        if app is None and "app" in entry:
+            continue
+        if all(have[key] in _names(entry[key]) for key, _ in EXCLUDE_KEYS
+               if key in entry):
+            return True
+    return False
+
+
 def _builds(sf, subcluster):
     """One dict per app image one node type runs, plus its base images.
 
@@ -1108,11 +1140,14 @@ def _builds(sf, subcluster):
     target, march = image_target(sf, subcluster)
     runtime, gtarget, garch = gpu_target(sf, subcluster)
     bases = ["%s-%s-%s%s" % (images["os"], compiler, family, _suffix(runtime))
-             for family in images["mpi"] for compiler in images["compilers"]]
+             for family in images["mpi"] for compiler in images["compilers"]
+             if not excluded(images, compiler, family)]
     apps = []
     for app in images.get("apps") or []:
         for family in images["mpi"]:
             for compiler in images["compilers"]:
+                if excluded(images, compiler, family, app):
+                    continue
                 base = "%s-%s-%s%s" % (images["os"], compiler, family, _suffix(runtime))
                 apps.append({"os": images["os"], "compiler": compiler,
                              "mpi": family, "app": app, "base_tag": base,

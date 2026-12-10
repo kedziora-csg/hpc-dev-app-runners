@@ -12,9 +12,12 @@ derecho_site := ncar
 derecho_images := leap-oneapi-mpich.sif \
     leap-gcc14-mpich.sif \
     leap-nvhpc-mpich.sif \
+    leap-aocc-mpich.sif \
+    leap-gcc16-mpich.sif \
     leap-oneapi-openmpi.sif \
     leap-gcc14-openmpi.sif \
     leap-nvhpc-openmpi.sif \
+    leap-aocc-openmpi.sif \
     leap-nvhpc-mpich-cuda.sif \
     leap-nvhpc-openmpi-cuda.sif
 derecho_blas_images := leap-oneapi-mpich-blas-znver3.sif \
@@ -38,9 +41,12 @@ derecho_hpcg_images := leap-oneapi-mpich-hpcg-znver3.sif \
 derecho_stream_images := leap-oneapi-mpich-stream-znver3.sif \
     leap-gcc14-mpich-stream-znver3.sif \
     leap-nvhpc-mpich-stream-znver3.sif \
+    leap-aocc-mpich-stream-znver3.sif \
+    leap-gcc16-mpich-stream-znver3.sif \
     leap-oneapi-openmpi-stream-znver3.sif \
     leap-gcc14-openmpi-stream-znver3.sif \
-    leap-nvhpc-openmpi-stream-znver3.sif
+    leap-nvhpc-openmpi-stream-znver3.sif \
+    leap-aocc-openmpi-stream-znver3.sif
 cluster_images += $(derecho_images) $(derecho_blas_images) $(derecho_heffte_images) $(derecho_hpcg_images) $(derecho_stream_images)
 app_images += $(derecho_blas_images) $(derecho_heffte_images) $(derecho_hpcg_images) $(derecho_stream_images)
 

@@ -40,8 +40,15 @@ scheduler:
 # -tp=.  The target is in every app image's tag and .sif name.
 images:
   os: leap
-  compilers: [oneapi, gcc14, nvhpc]
+  # aocc and gcc16 are the compiler experiment (GpuNodesPlan.md): compilers
+  # NCAR does not offer, or offers at a version behind the factory's.
+  compilers: [oneapi, gcc14, nvhpc, aocc, gcc16]
   mpi: [mpich, openmpi]
+  exclude:
+    # The factory does not build gcc 16 with Open MPI 5.0.10.
+    - {compiler: gcc16, mpi: openmpi}
+    # Under trial with stream only; the base images still run OSU.
+    - {compiler: [aocc, gcc16], app: [hpcg, heffte, blas]}
   # heffte and blas are the seam study's probes (BenchmarkRunnerPlan.md,
   # section 11 item 11): FFTs through the base's libraries and FFTW's
   # dispatched SIMD codelets, and DGEMM/DGEMV through a dispatching OpenBLAS.
@@ -52,6 +59,13 @@ images:
   march: {default: -march=znver3, nvhpc: -tp=zen3}
 
 modules:
+  # Derecho has no aocc module and no gcc 16.  The host compiler only decides
+  # which build of the host MPI is loaded (Cray MPICH needs none; the openmpi
+  # module is gcc's), so gcc/14.3.0 stands in for both.
+  compiler_map:
+    aocc: gcc/14.3.0
+    gcc16: gcc/14.3.0
+
   # Cray MPICH ships in the default ncarenv, so there is nothing to load for it.
   # An empty value is a decision; an absent family is one this cluster cannot
   # host at all, which is what `mpi:` below states.

@@ -277,7 +277,7 @@
         "compilers",
         "mpi"
       ],
-      "description": "The images this cluster runs, stated as axes rather than as a list: every compiler crossed with every MPI family, on one OS. hpcrun/sitegen turns it into sites/<site>/<cluster>/images.mk, which sif/Makefile includes, so `make <cluster>` builds the base set and `make <cluster>-<app>` each app set; an experiment's images.set names the same sets. A cluster file only: a site file carrying it is refused, because two clusters of one site rarely want the same images and a list inherited from the site would be concatenated, not replaced.",
+      "description": "The images this cluster runs, stated as axes rather than as a list: every compiler crossed with every MPI family, on one OS, less what exclude drops. hpcrun/sitegen turns it into sites/<site>/<cluster>/images.mk, which sif/Makefile includes, so `make <cluster>` builds the base set and `make <cluster>-<app>` each app set; an experiment's images.set names the same sets. A cluster file only: a site file carrying it is refused, because two clusters of one site rarely want the same images and a list inherited from the site would be concatenated, not replaced.",
       "properties": {
         "os": {
           "type": "string",
@@ -333,6 +333,72 @@
               "type": "string",
               "pattern": "^-[A-Za-z0-9=._,+-]+( -[A-Za-z0-9=._,+-]+)*$",
               "description": "The flags, as the compiler takes them."
+            }
+          }
+        },
+        "exclude": {
+          "type": "array",
+          "minItems": 1,
+          "description": "Combinations of the crossing not to build or run, as the factory's matrix states its own. An entry drops every image that matches each key it states: {compiler: gcc16, mpi: openmpi} drops that base image and every app on it; one with app drops only those apps' images, which is how a compiler under trial is built for one app. Every name must be one the images: block lists.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "minProperties": 1,
+            "properties": {
+              "compiler": {
+                "oneOf": [
+                  {
+                    "type": "string",
+                    "pattern": "^[a-z][a-z0-9]*$"
+                  },
+                  {
+                    "type": "array",
+                    "minItems": 1,
+                    "uniqueItems": true,
+                    "items": {
+                      "type": "string",
+                      "pattern": "^[a-z][a-z0-9]*$"
+                    }
+                  }
+                ],
+                "description": "A compiler tag of images.compilers, or a list of them."
+              },
+              "mpi": {
+                "oneOf": [
+                  {
+                    "type": "string",
+                    "pattern": "^(openmpi|mpich|mpich3)$"
+                  },
+                  {
+                    "type": "array",
+                    "minItems": 1,
+                    "uniqueItems": true,
+                    "items": {
+                      "type": "string",
+                      "pattern": "^(openmpi|mpich|mpich3)$"
+                    }
+                  }
+                ],
+                "description": "An MPI family of images.mpi, or a list of them."
+              },
+              "app": {
+                "oneOf": [
+                  {
+                    "type": "string",
+                    "pattern": "^[a-z][a-z0-9_]*$"
+                  },
+                  {
+                    "type": "array",
+                    "minItems": 1,
+                    "uniqueItems": true,
+                    "items": {
+                      "type": "string",
+                      "pattern": "^[a-z][a-z0-9_]*$"
+                    }
+                  }
+                ],
+                "description": "An app of images.apps, or a list of them. Without it the entry drops the base image too."
+              }
             }
           }
         }

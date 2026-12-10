@@ -174,10 +174,11 @@ esac
 # compiler, and the tag in the image name is what names which.
 bench_site_compiler_module () {
     case "$1" in
-        aocc    ) echo 'aocc' ;;
+        aocc    ) echo 'gcc/14.3.0' ;;
         clang   ) echo 'clang' ;;
         gcc     ) echo 'gcc' ;;
         gcc14   ) echo 'gcc/14.3.0' ;;
+        gcc16   ) echo 'gcc/14.3.0' ;;
         nvhpc   ) echo 'nvhpc' ;;
         oneapi  ) echo 'intel' ;;
         *       ) echo '' ;;
