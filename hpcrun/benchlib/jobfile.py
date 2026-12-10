@@ -57,7 +57,8 @@ def select_size(exp, job):
         # unless the description says a node offers fewer.
         return exp.cluster.ncpus, exp.cluster.ncpus
     ranks = max(c.placement["ranks_per_node"] for c in job.cells)
-    cpus = max(c.placement["ranks_per_node"] * c.placement["threads"]
+    cpus = max(c.placement["ranks_per_node"] *
+               c.placement.get("cores_per_rank", c.placement["threads"])
                for c in job.cells)
     return cpus, ranks
 
@@ -160,6 +161,8 @@ def job_env(exp, job, results_dir, profile=None):
             "HPCRUN_CELL_%d_NAME=%s" % (i, _sh(cell.name)),
             "HPCRUN_CELL_%d_RANKS_PER_NODE=%s" % (i, _sh(cell.placement["ranks_per_node"])),
             "HPCRUN_CELL_%d_THREADS=%s" % (i, _sh(cell.placement["threads"])),
+            "HPCRUN_CELL_%d_CORES_PER_RANK=%s"
+            % (i, _sh(cell.placement.get("cores_per_rank", cell.placement["threads"]))),
             "HPCRUN_CELL_%d_OMP=%s" % (i, _sh(cell.omp["name"])),
             "HPCRUN_CELL_%d_OMP_PROC_BIND=%s" % (i, _sh(cell.omp.get("OMP_PROC_BIND", ""))),
             "HPCRUN_CELL_%d_OMP_PLACES=%s" % (i, _sh(cell.omp.get("OMP_PLACES", ""))),
@@ -201,6 +204,8 @@ def job_record(exp, job, results_dir, profile=None):
         "cells": [{"name": c.name,
                    "ranks_per_node": c.placement["ranks_per_node"],
                    "threads": c.placement["threads"],
+                   "cores_per_rank": c.placement.get("cores_per_rank",
+                                                     c.placement["threads"]),
                    "omp": dict({"name": c.omp["name"]},
                                **{k: v for k, v in c.omp.items() if k != "name"}),
                    "variant": {"name": c.variant["name"],

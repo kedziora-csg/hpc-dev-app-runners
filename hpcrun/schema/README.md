@@ -89,6 +89,7 @@ A placement states only what it ASKS for. What it should get -- L3, NUMA and soc
 
 | key | type | required | constraints | meaning |
 | --- | --- | --- | --- | --- |
+| `cores_per_rank` | integer |  | at least 1 | The cores each rank is bound to, when that is more than its threads: 1 rank x 64 threads over 128 cores is one thread on every other core, four to each of Derecho's CCDs, which feeds the memory controllers with half the threads. Omitted, it is threads. ranks_per_node x cores_per_rank is the product held to the node's core count, and the OMP variant must bind spread: close would pack the threads onto the first cores of the span. |
 | `name` | string | yes | matches `/^[A-Za-z0-9][A-Za-z0-9_.-]*$/` |  |
 | `ranks_per_node` | integer | yes | at least 1 |  |
 | `threads` | integer | yes | at least 1 |  |

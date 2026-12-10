@@ -277,22 +277,33 @@ def image_list(exp):
     return exp.cluster.image_set(images["set"])
 
 
+def span(placement):
+    """The cores one rank of this placement is bound to: cores_per_rank, which
+    is its threads unless the placement spreads fewer threads over more cores."""
+    return placement.get("cores_per_rank", placement["threads"])
+
+
 def geometry_problem(exp, placement):
-    """Why this placement's ranks x threads is not a legal product, or None."""
+    """Why this placement's ranks x cores a rank is not a legal product, or None."""
     cores = exp.cluster.cores_per_node
     smt = exp.cluster.smt or 1
-    product = placement["ranks_per_node"] * placement["threads"]
+    if span(placement) < placement["threads"]:
+        return ("placement %r: %d threads on cores_per_rank %d puts two threads on "
+                "a core. Ask for that with the threads alone (the SMT product), "
+                "not with a span narrower than the threads."
+                % (placement["name"], placement["threads"], span(placement)))
+    product = placement["ranks_per_node"] * span(placement)
     if product in (cores, cores * smt):
         return None
     if exp.defaults["allow_undersubscribed"]:
         return None
     how = "under" if product < cores else "over"
-    return ("placement %r: %d ranks/node x %d threads = %d, which %ssubscribes a "
+    return ("placement %r: %d ranks/node x %d cores a rank = %d, which %ssubscribes a "
             "%d-core node (legal products: %d, or %d with SMT). --cpu-bind depth "
             "packs from core 0, so this crowds every rank onto the lowest-numbered "
             "rather than %s. Set defaults.allow_undersubscribed: true if that is "
             "the experiment."
-            % (placement["name"], placement["ranks_per_node"], placement["threads"],
+            % (placement["name"], placement["ranks_per_node"], span(placement),
                product, how, cores, cores, cores * smt,
                "idling the spare cores" if how == "under" else "failing"))
 
@@ -346,6 +357,26 @@ def expand(exp, profile=None, images=None):
                        [_coord_name(a, fixed[a]) for a in naming])
         jobs.append(Job(key, image, app, cells, exp.defaults))
 
+    # A span wider than the threads is only what it says under spread: close
+    # packs the threads onto the first cores of the span and leaves the rest
+    # idle, which is a smaller placement under this one's name.
+    problems = []
+    for job in jobs:
+        for c in job.cells:
+            if span(c.placement) > c.placement["threads"] and \
+                    c.omp.get("OMP_PROC_BIND") != "spread":
+                problem = ("placement %r spreads %d threads over %d cores, but OMP "
+                           "variant %r binds %s: only OMP_PROC_BIND: spread puts "
+                           "them across the span"
+                           % (c.placement["name"], c.placement["threads"],
+                              span(c.placement), c.omp["name"],
+                              c.omp.get("OMP_PROC_BIND") or "by default"))
+                if problem not in problems:
+                    problems.append(problem)
+    if problems:
+        raise BenchError("%s asks for a geometry this site cannot run" % exp.path,
+                         EXIT_GEOMETRY, problems)
+
     problems = []
     for job in jobs:
         problem = request_problem(exp, job)
@@ -361,7 +392,7 @@ def _cores_used(exp, placement):
     """Hardware cores one node's worth of this placement occupies."""
     cores = exp.cluster.cores_per_node
     smt = exp.cluster.smt or 1
-    product = placement["ranks_per_node"] * placement["threads"]
+    product = placement["ranks_per_node"] * span(placement)
     return product if product <= cores else -(-product // smt)
 
 

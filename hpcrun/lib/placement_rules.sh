@@ -71,4 +71,9 @@ placement_rules () {
     rule socket_straddle   fail  '(( max_sock > min_sock ))' \
         'a rank spans %d socket(s); %d would do for %d core(s)' \
         max_sock min_sock max_core
+    # A rank bound to more cores than it has threads (cores_per_rank) must
+    # spread them over every L3 of its span; packed, it is a smaller placement.
+    rule spread_short      fail  '(( span_core > max_core && max_l3 < min_l3 ))' \
+        'a rank spread over %d cores reaches only %d L3 group(s) of %d' \
+        span_core max_l3 min_l3
 }
