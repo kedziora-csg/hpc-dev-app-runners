@@ -1,0 +1,164 @@
+# schema           1
+# date             2026-12-10T16:56:57Z
+# site             ncar
+# cluster          derecho
+# subcluster       cpu
+# host             dec0298
+# job_id           8473533.desched1
+# harness_sha      f716b8d
+# harness_dirty    false
+# pbs_place        scatter:exclhost
+# pbs_select       1:ncpus=128:mpiprocs=128:ompthreads=1:mem=230GB
+# nodes            1
+# image            /glade/derecho/scratch/kedziora/hpc-dev-app-runners/sif/leap-gcc16-mpich-stream-znver3.sif
+# image_digest     sha256:5f247c6f6d1c0be7f1ad0d83b9ba719aefd8ee5c8e860d790ca1a7d9800e8aa4
+# compiler         gcc16
+# mpi_family       mpich
+# config           half-standard
+# omp_variant      spread
+# variant          standard (STREAM_KERNELS=standard)
+# ranks            1
+# ranks_per_node   1
+# threads          64
+# cores_per_rank   128
+# omp              OMP_PROC_BIND=spread OMP_PLACES=cores
+# launcher         /glade/derecho/scratch/kedziora/hpc-dev-app-runners-results/2026-12-compilers/derecho-stream-half/leap-gcc16-mpich-stream-znver3/apptainer-launch-derecho-mpich.sh
+# mpiexec          mpiexec -n 1 -ppn 1 --cpu-bind core -d 128 /glade/derecho/scratch/kedziora/hpc-dev-app-runners-results/2026-12-compilers/derecho-stream-half/leap-gcc16-mpich-stream-znver3/apptainer-launch-derecho-mpich.sh /container/bin/report_placement
+MPI VERSION    : CRAY MPICH version 8.1.32.110 (ANL base 3.4a2)
+MPI BUILD INFO : Thu Feb 06 22:55 2025 (git hash f9c5634) (CH4)
+# exe /container/bin/report_placement
+# mpi MPI VERSION    : CRAY MPICH version 8.1.32.110 (ANL base 3.4a2)
+# thread_level requested=FUNNELED provided=FUNNELED
+# openmp 202111 procbind spread | ranks 1 | topology sysfs | mpiname dec0298
+# env OMP_NUM_THREADS=64 OMP_PROC_BIND=spread OMP_PLACES=cores PBS_JOBID=8473533.desched1
+MPI rank 0/1 thread 0/64 host dec0298 cpu 0 core 0 socket 0 numa 0 l3 0 place 0 nallowed 2 affinity 0,128
+MPI rank 0/1 thread 1/64 host dec0298 cpu 1 core 1 socket 0 numa 0 l3 0 place 2 nallowed 2 affinity 1,129
+MPI rank 0/1 thread 2/64 host dec0298 cpu 2 core 2 socket 0 numa 0 l3 0 place 4 nallowed 2 affinity 2,130
+MPI rank 0/1 thread 3/64 host dec0298 cpu 3 core 3 socket 0 numa 0 l3 0 place 6 nallowed 2 affinity 3,131
+MPI rank 0/1 thread 4/64 host dec0298 cpu 4 core 4 socket 0 numa 0 l3 0 place 8 nallowed 2 affinity 4,132
+MPI rank 0/1 thread 5/64 host dec0298 cpu 5 core 5 socket 0 numa 0 l3 0 place 10 nallowed 2 affinity 5,133
+MPI rank 0/1 thread 6/64 host dec0298 cpu 6 core 6 socket 0 numa 0 l3 0 place 12 nallowed 2 affinity 6,134
+MPI rank 0/1 thread 7/64 host dec0298 cpu 7 core 7 socket 0 numa 0 l3 0 place 14 nallowed 2 affinity 7,135
+MPI rank 0/1 thread 8/64 host dec0298 cpu 8 core 8 socket 0 numa 0 l3 8 place 16 nallowed 2 affinity 8,136
+MPI rank 0/1 thread 9/64 host dec0298 cpu 9 core 9 socket 0 numa 0 l3 8 place 18 nallowed 2 affinity 9,137
+MPI rank 0/1 thread 10/64 host dec0298 cpu 10 core 10 socket 0 numa 0 l3 8 place 20 nallowed 2 affinity 10,138
+MPI rank 0/1 thread 11/64 host dec0298 cpu 11 core 11 socket 0 numa 0 l3 8 place 22 nallowed 2 affinity 11,139
+MPI rank 0/1 thread 12/64 host dec0298 cpu 12 core 12 socket 0 numa 0 l3 8 place 24 nallowed 2 affinity 12,140
+MPI rank 0/1 thread 13/64 host dec0298 cpu 13 core 13 socket 0 numa 0 l3 8 place 26 nallowed 2 affinity 13,141
+MPI rank 0/1 thread 14/64 host dec0298 cpu 14 core 14 socket 0 numa 0 l3 8 place 28 nallowed 2 affinity 14,142
+MPI rank 0/1 thread 15/64 host dec0298 cpu 15 core 15 socket 0 numa 0 l3 8 place 30 nallowed 2 affinity 15,143
+MPI rank 0/1 thread 16/64 host dec0298 cpu 16 core 16 socket 0 numa 1 l3 16 place 32 nallowed 2 affinity 16,144
+MPI rank 0/1 thread 17/64 host dec0298 cpu 17 core 17 socket 0 numa 1 l3 16 place 34 nallowed 2 affinity 17,145
+MPI rank 0/1 thread 18/64 host dec0298 cpu 18 core 18 socket 0 numa 1 l3 16 place 36 nallowed 2 affinity 18,146
+MPI rank 0/1 thread 19/64 host dec0298 cpu 19 core 19 socket 0 numa 1 l3 16 place 38 nallowed 2 affinity 19,147
+MPI rank 0/1 thread 20/64 host dec0298 cpu 20 core 20 socket 0 numa 1 l3 16 place 40 nallowed 2 affinity 20,148
+MPI rank 0/1 thread 21/64 host dec0298 cpu 21 core 21 socket 0 numa 1 l3 16 place 42 nallowed 2 affinity 21,149
+MPI rank 0/1 thread 22/64 host dec0298 cpu 22 core 22 socket 0 numa 1 l3 16 place 44 nallowed 2 affinity 22,150
+MPI rank 0/1 thread 23/64 host dec0298 cpu 23 core 23 socket 0 numa 1 l3 16 place 46 nallowed 2 affinity 23,151
+MPI rank 0/1 thread 24/64 host dec0298 cpu 24 core 24 socket 0 numa 1 l3 24 place 48 nallowed 2 affinity 24,152
+MPI rank 0/1 thread 25/64 host dec0298 cpu 25 core 25 socket 0 numa 1 l3 24 place 50 nallowed 2 affinity 25,153
+MPI rank 0/1 thread 26/64 host dec0298 cpu 26 core 26 socket 0 numa 1 l3 24 place 52 nallowed 2 affinity 26,154
+MPI rank 0/1 thread 27/64 host dec0298 cpu 27 core 27 socket 0 numa 1 l3 24 place 54 nallowed 2 affinity 27,155
+MPI rank 0/1 thread 28/64 host dec0298 cpu 28 core 28 socket 0 numa 1 l3 24 place 56 nallowed 2 affinity 28,156
+MPI rank 0/1 thread 29/64 host dec0298 cpu 29 core 29 socket 0 numa 1 l3 24 place 58 nallowed 2 affinity 29,157
+MPI rank 0/1 thread 30/64 host dec0298 cpu 30 core 30 socket 0 numa 1 l3 24 place 60 nallowed 2 affinity 30,158
+MPI rank 0/1 thread 31/64 host dec0298 cpu 31 core 31 socket 0 numa 1 l3 24 place 62 nallowed 2 affinity 31,159
+MPI rank 0/1 thread 32/64 host dec0298 cpu 32 core 32 socket 0 numa 2 l3 32 place 64 nallowed 2 affinity 32,160
+MPI rank 0/1 thread 33/64 host dec0298 cpu 33 core 33 socket 0 numa 2 l3 32 place 66 nallowed 2 affinity 33,161
+MPI rank 0/1 thread 34/64 host dec0298 cpu 34 core 34 socket 0 numa 2 l3 32 place 68 nallowed 2 affinity 34,162
+MPI rank 0/1 thread 35/64 host dec0298 cpu 35 core 35 socket 0 numa 2 l3 32 place 70 nallowed 2 affinity 35,163
+MPI rank 0/1 thread 36/64 host dec0298 cpu 36 core 36 socket 0 numa 2 l3 32 place 72 nallowed 2 affinity 36,164
+MPI rank 0/1 thread 37/64 host dec0298 cpu 37 core 37 socket 0 numa 2 l3 32 place 74 nallowed 2 affinity 37,165
+MPI rank 0/1 thread 38/64 host dec0298 cpu 38 core 38 socket 0 numa 2 l3 32 place 76 nallowed 2 affinity 38,166
+MPI rank 0/1 thread 39/64 host dec0298 cpu 39 core 39 socket 0 numa 2 l3 32 place 78 nallowed 2 affinity 39,167
+MPI rank 0/1 thread 40/64 host dec0298 cpu 40 core 40 socket 0 numa 2 l3 40 place 80 nallowed 2 affinity 40,168
+MPI rank 0/1 thread 41/64 host dec0298 cpu 41 core 41 socket 0 numa 2 l3 40 place 82 nallowed 2 affinity 41,169
+MPI rank 0/1 thread 42/64 host dec0298 cpu 42 core 42 socket 0 numa 2 l3 40 place 84 nallowed 2 affinity 42,170
+MPI rank 0/1 thread 43/64 host dec0298 cpu 43 core 43 socket 0 numa 2 l3 40 place 86 nallowed 2 affinity 43,171
+MPI rank 0/1 thread 44/64 host dec0298 cpu 44 core 44 socket 0 numa 2 l3 40 place 88 nallowed 2 affinity 44,172
+MPI rank 0/1 thread 45/64 host dec0298 cpu 45 core 45 socket 0 numa 2 l3 40 place 90 nallowed 2 affinity 45,173
+MPI rank 0/1 thread 46/64 host dec0298 cpu 46 core 46 socket 0 numa 2 l3 40 place 92 nallowed 2 affinity 46,174
+MPI rank 0/1 thread 47/64 host dec0298 cpu 47 core 47 socket 0 numa 2 l3 40 place 94 nallowed 2 affinity 47,175
+MPI rank 0/1 thread 48/64 host dec0298 cpu 48 core 48 socket 0 numa 3 l3 48 place 96 nallowed 2 affinity 48,176
+MPI rank 0/1 thread 49/64 host dec0298 cpu 49 core 49 socket 0 numa 3 l3 48 place 98 nallowed 2 affinity 49,177
+MPI rank 0/1 thread 50/64 host dec0298 cpu 50 core 50 socket 0 numa 3 l3 48 place 100 nallowed 2 affinity 50,178
+MPI rank 0/1 thread 51/64 host dec0298 cpu 51 core 51 socket 0 numa 3 l3 48 place 102 nallowed 2 affinity 51,179
+MPI rank 0/1 thread 52/64 host dec0298 cpu 52 core 52 socket 0 numa 3 l3 48 place 104 nallowed 2 affinity 52,180
+MPI rank 0/1 thread 53/64 host dec0298 cpu 53 core 53 socket 0 numa 3 l3 48 place 106 nallowed 2 affinity 53,181
+MPI rank 0/1 thread 54/64 host dec0298 cpu 54 core 54 socket 0 numa 3 l3 48 place 108 nallowed 2 affinity 54,182
+MPI rank 0/1 thread 55/64 host dec0298 cpu 55 core 55 socket 0 numa 3 l3 48 place 110 nallowed 2 affinity 55,183
+MPI rank 0/1 thread 56/64 host dec0298 cpu 56 core 56 socket 0 numa 3 l3 56 place 112 nallowed 2 affinity 56,184
+MPI rank 0/1 thread 57/64 host dec0298 cpu 57 core 57 socket 0 numa 3 l3 56 place 114 nallowed 2 affinity 57,185
+MPI rank 0/1 thread 58/64 host dec0298 cpu 58 core 58 socket 0 numa 3 l3 56 place 116 nallowed 2 affinity 58,186
+MPI rank 0/1 thread 59/64 host dec0298 cpu 59 core 59 socket 0 numa 3 l3 56 place 118 nallowed 2 affinity 59,187
+MPI rank 0/1 thread 60/64 host dec0298 cpu 60 core 60 socket 0 numa 3 l3 56 place 120 nallowed 2 affinity 60,188
+MPI rank 0/1 thread 61/64 host dec0298 cpu 61 core 61 socket 0 numa 3 l3 56 place 122 nallowed 2 affinity 61,189
+MPI rank 0/1 thread 62/64 host dec0298 cpu 62 core 62 socket 0 numa 3 l3 56 place 124 nallowed 2 affinity 62,190
+MPI rank 0/1 thread 63/64 host dec0298 cpu 63 core 63 socket 0 numa 3 l3 56 place 126 nallowed 2 affinity 63,191
+csv: rank,thread,nthreads,host,cpu,core,socket,numa,l3,place,nallowed,affinity
+csv: 0,0,64,dec0298,0,0,0,0,0,0,2,"0,128"
+csv: 0,1,64,dec0298,1,1,0,0,0,2,2,"1,129"
+csv: 0,2,64,dec0298,2,2,0,0,0,4,2,"2,130"
+csv: 0,3,64,dec0298,3,3,0,0,0,6,2,"3,131"
+csv: 0,4,64,dec0298,4,4,0,0,0,8,2,"4,132"
+csv: 0,5,64,dec0298,5,5,0,0,0,10,2,"5,133"
+csv: 0,6,64,dec0298,6,6,0,0,0,12,2,"6,134"
+csv: 0,7,64,dec0298,7,7,0,0,0,14,2,"7,135"
+csv: 0,8,64,dec0298,8,8,0,0,8,16,2,"8,136"
+csv: 0,9,64,dec0298,9,9,0,0,8,18,2,"9,137"
+csv: 0,10,64,dec0298,10,10,0,0,8,20,2,"10,138"
+csv: 0,11,64,dec0298,11,11,0,0,8,22,2,"11,139"
+csv: 0,12,64,dec0298,12,12,0,0,8,24,2,"12,140"
+csv: 0,13,64,dec0298,13,13,0,0,8,26,2,"13,141"
+csv: 0,14,64,dec0298,14,14,0,0,8,28,2,"14,142"
+csv: 0,15,64,dec0298,15,15,0,0,8,30,2,"15,143"
+csv: 0,16,64,dec0298,16,16,0,1,16,32,2,"16,144"
+csv: 0,17,64,dec0298,17,17,0,1,16,34,2,"17,145"
+csv: 0,18,64,dec0298,18,18,0,1,16,36,2,"18,146"
+csv: 0,19,64,dec0298,19,19,0,1,16,38,2,"19,147"
+csv: 0,20,64,dec0298,20,20,0,1,16,40,2,"20,148"
+csv: 0,21,64,dec0298,21,21,0,1,16,42,2,"21,149"
+csv: 0,22,64,dec0298,22,22,0,1,16,44,2,"22,150"
+csv: 0,23,64,dec0298,23,23,0,1,16,46,2,"23,151"
+csv: 0,24,64,dec0298,24,24,0,1,24,48,2,"24,152"
+csv: 0,25,64,dec0298,25,25,0,1,24,50,2,"25,153"
+csv: 0,26,64,dec0298,26,26,0,1,24,52,2,"26,154"
+csv: 0,27,64,dec0298,27,27,0,1,24,54,2,"27,155"
+csv: 0,28,64,dec0298,28,28,0,1,24,56,2,"28,156"
+csv: 0,29,64,dec0298,29,29,0,1,24,58,2,"29,157"
+csv: 0,30,64,dec0298,30,30,0,1,24,60,2,"30,158"
+csv: 0,31,64,dec0298,31,31,0,1,24,62,2,"31,159"
+csv: 0,32,64,dec0298,32,32,0,2,32,64,2,"32,160"
+csv: 0,33,64,dec0298,33,33,0,2,32,66,2,"33,161"
+csv: 0,34,64,dec0298,34,34,0,2,32,68,2,"34,162"
+csv: 0,35,64,dec0298,35,35,0,2,32,70,2,"35,163"
+csv: 0,36,64,dec0298,36,36,0,2,32,72,2,"36,164"
+csv: 0,37,64,dec0298,37,37,0,2,32,74,2,"37,165"
+csv: 0,38,64,dec0298,38,38,0,2,32,76,2,"38,166"
+csv: 0,39,64,dec0298,39,39,0,2,32,78,2,"39,167"
+csv: 0,40,64,dec0298,40,40,0,2,40,80,2,"40,168"
+csv: 0,41,64,dec0298,41,41,0,2,40,82,2,"41,169"
+csv: 0,42,64,dec0298,42,42,0,2,40,84,2,"42,170"
+csv: 0,43,64,dec0298,43,43,0,2,40,86,2,"43,171"
+csv: 0,44,64,dec0298,44,44,0,2,40,88,2,"44,172"
+csv: 0,45,64,dec0298,45,45,0,2,40,90,2,"45,173"
+csv: 0,46,64,dec0298,46,46,0,2,40,92,2,"46,174"
+csv: 0,47,64,dec0298,47,47,0,2,40,94,2,"47,175"
+csv: 0,48,64,dec0298,48,48,0,3,48,96,2,"48,176"
+csv: 0,49,64,dec0298,49,49,0,3,48,98,2,"49,177"
+csv: 0,50,64,dec0298,50,50,0,3,48,100,2,"50,178"
+csv: 0,51,64,dec0298,51,51,0,3,48,102,2,"51,179"
+csv: 0,52,64,dec0298,52,52,0,3,48,104,2,"52,180"
+csv: 0,53,64,dec0298,53,53,0,3,48,106,2,"53,181"
+csv: 0,54,64,dec0298,54,54,0,3,48,108,2,"54,182"
+csv: 0,55,64,dec0298,55,55,0,3,48,110,2,"55,183"
+csv: 0,56,64,dec0298,56,56,0,3,56,112,2,"56,184"
+csv: 0,57,64,dec0298,57,57,0,3,56,114,2,"57,185"
+csv: 0,58,64,dec0298,58,58,0,3,56,116,2,"58,186"
+csv: 0,59,64,dec0298,59,59,0,3,56,118,2,"59,187"
+csv: 0,60,64,dec0298,60,60,0,3,56,120,2,"60,188"
+csv: 0,61,64,dec0298,61,61,0,3,56,122,2,"61,189"
+csv: 0,62,64,dec0298,62,62,0,3,56,124,2,"62,190"
+csv: 0,63,64,dec0298,63,63,0,3,56,126,2,"63,191"
+# app_argv         /container/bin/stream_mpi 
+# app_sha256       2788faf8b69f5d34b007ac1c242828c583f26342188789c2f9b67bb987fccb34

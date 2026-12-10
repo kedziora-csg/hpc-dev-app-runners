@@ -2,7 +2,8 @@
 
 Status: **proposed 2026-10-30. Steps 1 and 2 done, step 3 mostly done
 (2026-11-09). Step 4: `stream` on the CPU nodes done and measured
-(2026-12-08); `nvstream`, `nvhpl` and `hpl` next, then step 5.** Step 0 ran the same day
+(2026-12-08), with aocc and gcc16 added (2026-12-10); `nvstream`, `nvhpl`
+and `hpl` next, then step 5.** Step 0 ran the same day
 on `deg0051` (job 8018411), and its results are under step 0 below. The CUDA
 path works from inside the image. Each rank's GPU must be chosen by NUMA
 domain, not by local rank. GPU-aware Cray MPICH works through the ABI shim,
@@ -1210,10 +1211,77 @@ McCalpin's own code on the CPU gives the closer comparison.
       - `derecho-simd`'s three FFTW builds are within 0.2% of each other
         (0.1795-0.1799 s, 100.7-100.9 GFLOP/s): the avx512 build dispatches
         to its AVX2 codelets on Zen 3 and loses nothing.
+    - **Compilers NCAR does not offer: aocc and gcc16, 2026-12-09/10.**
+      The factory's single-image workflow gained a `gcc16` choice
+      (NCAR/hpc-dev-container-factory#12: gcc 16.1.0, mpich only, since the
+      factory builds no gcc16 with Open MPI 5.0.10) and published
+      `leap-aocc-{mpich,openmpi}` and `leap-gcc16-mpich` at 26.12. Derecho's
+      `images:` lists both compilers, and a new `images.exclude` keeps them
+      to stream and drops gcc16 + openmpi; both map to `gcc/14.3.0` on the
+      host, which picks only the host MPI's build. App images at
+      `image_version=26.12`, the new bases' only dated tag.
+      - **What the builds record.** aocc 5.2.0 (clang 17) and gcc 16.1
+        take `-fopenmp`, accept the `nontemporal` clause and emit no
+        non-temporal stores for it, as clang's early outlining does for
+        icx under `-fopenmp`. aocc's own `-fnt-store=aggressive`
+        (`apps/stream/flags`) streams every kernel, standard and tuned;
+        plain `-fnt-store` adds none, as it streams only a loop whose trip
+        count it knows to be large, and `stream_mpi.c`'s is computed at
+        run time.
+      - **gcc's fast Copy is not `memcpy`.** gcc16's standard binary has
+        no call to `memcpy` and no non-temporal stores, yet its Copy runs
+        at 324 GB/s, against aocc's 208 (without the flag) from the same
+        kind of loop. Why is still open; the loops have not been compared.
+      - **The sweep** (`derecho-stream`, jobs 8473529-37,
+        `derecho-stream-half/`; 9 images, 324 runs, all valid, every
+        placement ok). It adds `half`: 1 rank x 64 threads bound to all
+        128 cores (`cores_per_rank: 128`) under `OMP_PROC_BIND=spread`, one
+        thread on every other core, four to each CCD. GB/s, mean of mpich
+        and openmpi (gcc16: mpich only):
+
+        | compiler | kind | placement | Copy | Scale | Add | Triad |
+        |---|---|---|---|---|---|---|
+        | aocc, `-fnt-store=aggressive` | standard | node | 328.4 | 328.6 | 325.2 | 325.3 |
+        | aocc, `-fnt-store=aggressive` | standard | **half** | **345.5** | **345.4** | **343.7** | **343.7** |
+        | icx | tuned, pragma | node | 328.5 | 328.5 | 326.7 | 326.9 |
+        | icx | tuned, pragma | **half** | **345.5** | **345.5** | **344.3** | **344.4** |
+        | gcc14 | standard | node | 324.1 | 209.8 | 232.5 | 233.5 |
+        | gcc14 | standard | half | 338.0 | 218.8 | 242.0 | 243.3 |
+        | gcc16 | standard | node | 324.2 | 210.2 | 233.2 | 234.1 |
+        | gcc16 | standard | half | 338.1 | 219.2 | 242.6 | 243.7 |
+        | nvc | standard | node | 323.4 | 210.1 | 232.6 | 233.5 |
+        | nvc | standard | half | 339.8 | 219.7 | 241.8 | 242.6 |
+        | icx | standard | node | 207.9 | 206.8 | 232.7 | 233.6 |
+        | icx | standard | half | 216.9 | 215.9 | 241.9 | 243.0 |
+
+        - **Half the threads, 4-5% more bandwidth**, in every kernel and
+          every compiler: 344 GB/s Triad with streaming stores, against
+          326-327 on all 128 cores. The other placements (node, socket,
+          numa, ccd, pureMPI) stay at 326-327.
+        - **aocc's `-fnt-store=aggressive` matches icx's pragma** from
+          McCalpin's unmodified kernels, standard and tuned alike (its
+          tuned are within 0.5%, but for one openmpi Scale median of
+          338.8). Without the flag (`derecho-stream/`, 2026-12-09) aocc
+          was icx's standard: 208.7 Copy, 233.6 Triad at node.
+        - **gcc16 is gcc14**, to 0.3% in every cell.
+        - **Spread is close where a rank has as many threads as cores.**
+          The experiment now binds spread throughout (`half` needs it); the
+          five other placements repeat 2026-12-09's close-bound sweep
+          (`derecho-stream/`) to 0.5% for the images that did not change.
+      - **The runner learned `cores_per_rank`** for `half`: the product held
+        to the node is ranks x cores a rank, `validate` refuses a span
+        narrower than the threads or a wider one bound other than spread,
+        and the placement check judges straddling by the span. A new rule,
+        `spread_short`, fails a spread rank whose threads reach fewer L3
+        groups than its span holds (`fixtures/spread_half_mpich.out`,
+        captured from this sweep, and two derived from it).
     - **Where these results are.** Every results directory named in
       this step (`derecho-stream*/`, `derecho-hpcg-qopenmp/`) is under
       `/glade/derecho/scratch/kedziora/hpc-dev-app-runners-results/2026-12-stream/`,
-      outside the repository; their `job.json` still records the path they
+      except the compiler experiment's (`derecho-stream/`,
+      `derecho-stream-aocc-ntstore/`, `derecho-stream-half/`), which are
+      under `2026-12-compilers/` beside it. All are outside the
+      repository; their `job.json` still records the path they
       were written to. New runs set `HPCRUN_RESULTS_ROOT` to keep them out.
     - **Fixed on the way:** Open MPI 5 refused the 1x128 cell (exit 254,
       "bound to CPUs in more than one package"), and `pe=` admits no

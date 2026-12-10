@@ -1,0 +1,5 @@
+# Derived: spread_half_mpich.out without its cores_per_rank header.  Judged
+# by its 64 threads alone, a rank across both sockets straddles all three.
+l3_straddle
+numa_straddle
+socket_straddle
