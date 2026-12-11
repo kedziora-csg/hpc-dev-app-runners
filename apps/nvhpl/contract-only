@@ -1,0 +1,3 @@
+# An app whose image carries only its contract: nothing is compiled, so its
+# image tag names no CPU or GPU target (GpuNodesPlan.md, D3), and the app
+# workflow passes it no target flags.  Read by hpcrun/benchlib/sitefile.py.

@@ -1,0 +1,58 @@
+# derecho-nvhpl -- HPL-NVIDIA on Derecho's A100 nodes (GpuNodesPlan.md,
+# step 4), beside netlib HPL (derecho-hpl) on the CPU nodes.
+#
+#     hpcrun/validate derecho-nvhpl
+#     hpcrun/submit   derecho-nvhpl --account <PROJECT>
+#
+# Four GPUs, one MPI rank each, 2 x 2, laid out three ways: all four on one
+# node, two on each of two, one on each of four.  The problem is the same in
+# all three (N = 121856, the four GPUs' memory less HPL-NVIDIA's 12 GiB a GPU,
+# apps/nvhpl/app.d/app.yaml), so what changes is only what the GPUs talk
+# over: NVLink within a node, Slingshot between.  Each rank is on the NUMA
+# domain its GPU hangs off (the runner binds it so); with fewer than four a
+# node, the rest of the node's cores and GPUs sit idle, hence
+# allow_undersubscribed.
+#
+# Between nodes NCCL has no Slingshot plugin (no aws-ofi-nccl on Derecho,
+# GpuNodesPlan.md section 6), so it falls back to TCP sockets.  The `mpibcast`
+# variant moves HPL's panel broadcast to host MPI (HPL_P2P_AS_BCAST=3), which
+# does use Slingshot; `nccl` is HPL-NVIDIA's default (ncclSend/Recv).  The
+# row swaps go through NCCL either way.  NCCL_DEBUG logs the transport NCCL
+# chose, in each run's app.out.
+#
+# The binary is the site's install of NVIDIA HPC-Benchmarks (host_software:
+# nvidia_hpc_benchmarks); the images carry only the contract.
+schema: 2
+cluster: derecho
+subcluster: a100
+
+defaults:
+  walltime: "00:15:00"
+  repeats: 3
+  scale: node
+  allow_undersubscribed: true
+
+images:
+  set: derecho-nvhpl
+
+apps:
+  - name: nvhpl
+    env: {NCCL_DEBUG: INFO, NCCL_DEBUG_SUBSYS: "INIT,NET"}
+
+# 16 cores a rank: one NUMA domain (NPS4), the one its GPU is on.  Each
+# placement is its own job, on its own node count.
+placements:
+  - {name: 1node,  nodes: 1, ranks_per_node: 4, threads: 16}
+  - {name: 2nodes, nodes: 2, ranks_per_node: 2, threads: 16}
+  - {name: 4nodes, nodes: 4, ranks_per_node: 1, threads: 16}
+
+omp_variants:
+  - {name: percore, OMP_PROC_BIND: close, OMP_PLACES: cores}
+
+variants:
+  - {name: nccl,     env: {HPL_P2P_AS_BCAST: 1}}
+  - {name: mpibcast, env: {HPL_P2P_AS_BCAST: 3}}
+
+sweep:
+  matrix:  [images, apps, placements, omp_variants, variants]
+  per_job: [omp_variants, variants]

@@ -1,0 +1,34 @@
+#!/bin/bash
+#-------------------------------------------------------------------------------
+# nvhpl/run_xhpl <xhpl> <HPL.dat> -- one rank of HPL-NVIDIA.
+#
+# The environment the archive's hpl.sh would give it, without hpl.sh, which
+# reads the local rank only from Open MPI's, Slurm's or Intel MPI's variables
+# and so stops under PALS.  hpc-benchmarks-gpu-env.sh is the archive's own:
+# NCCL and NVSHMEM from its lib/, and its MPI family's settings (the mpich
+# archive's are for an HPE Cray system: NVSHMEM over cxi, HPL_USE_NVSHMEM=0).
+# The GPU is the runner's choice (CUDA_VISIBLE_DEVICES), so no affinity here.
+#-------------------------------------------------------------------------------
+xhpl="$1"; shift
+root="$(cd "$(dirname "${xhpl}")/.." && pwd)"
+# The mpich archive's script sets HPL_USE_NVSHMEM=0 outright; a value the
+# experiment chose (a variant) is kept over it.
+asked_nvshmem="${HPL_USE_NVSHMEM:-}"
+# shellcheck disable=SC1091
+. "${root}/hpc-benchmarks-gpu-env.sh"
+# NVSHMEM between nodes needs a remote transport.  The openmpi archive leaves
+# it at NVSHMEM's default, InfiniBand, which Derecho does not have: across
+# nodes its init fails ("Peer GPU 0 is not accessible").  So HPL does without
+# NVSHMEM when the job spans nodes, as the mpich archive's settings always do,
+# unless the experiment says otherwise.
+if [ -n "${asked_nvshmem}" ]; then
+    export HPL_USE_NVSHMEM="${asked_nvshmem}"
+elif [ "${HPCRUN_NODES:-1}" -gt 1 ] 2>/dev/null; then
+    export HPL_USE_NVSHMEM=0
+fi
+export NVSHMEM_DISABLE_NCCL="${NVSHMEM_DISABLE_NCCL:-1}"
+export NVSHMEM_SYMMETRIC_SIZE="${NVSHMEM_SYMMETRIC_SIZE:-2.7G}"
+export NVSHMEM_DISABLE_GDRCOPY="${NVSHMEM_DISABLE_GDRCOPY:-1}"
+export CUDA_MODULE_LOADING="${CUDA_MODULE_LOADING:-EAGER}"
+export NCCL_RUNTIME_CONNECT="${NCCL_RUNTIME_CONNECT:-0}"
+exec "${xhpl}" "$@"

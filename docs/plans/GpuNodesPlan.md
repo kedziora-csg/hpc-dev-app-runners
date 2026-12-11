@@ -3,7 +3,7 @@
 Status: **proposed 2026-10-30. Steps 1 and 2 done, step 3 mostly done
 (2026-11-09). Step 4: `stream` on the CPU nodes done and measured
 (2026-12-08), with aocc and gcc16 added (2026-12-10); `nvstream` on the
-A100s done (2026-12-10); `nvhpl` and `hpl` next, then step 5.** Step 0 ran the same day
+A100s done (2026-12-10); `nvhpl` too (2026-12-10); `hpl` next, then step 5.** Step 0 ran the same day
 on `deg0051` (job 8018411), and its results are under step 0 below. The CUDA
 path works from inside the image. Each rank's GPU must be chosen by NUMA
 domain, not by local rank. GPU-aware Cray MPICH works through the ABI shim,
@@ -1346,6 +1346,103 @@ McCalpin's own code on the CPU gives the closer comparison.
     check (`valid=`).
   - **No AVX-512.** Checked 2026-10-30: neither binary names a `%zmm` register,
     and `xhpl` is AVX2 code, so both run on Milan.
+  - **Done, 2026-12-10.** As designed, with these specifics:
+    - **Contract-only**, like `nvstream`: `leap-nvhpc-{mpich,openmpi}-cuda-nvhpl`
+      on the 26.11 `-cuda` bases (app workflow run 48657907712), binding the
+      same `host_software: nvidia_hpc_benchmarks`. No runner change.
+    - **N is not 0.9 of the memory.** At 0.85, N = 134144, HPL-NVIDIA
+      reported 38.2 GiB of buffers a GPU (33.5 GiB of matrix, the rest its
+      workspace) beside 2.6 GiB of system use under mpich and 4.5 GiB under
+      Open MPI: the mpich run fit, at 64.65 TFLOP/s, and the Open MPI one
+      ran out of memory in `cudaMalloc`. `prepare` now keeps 12 GiB of
+      each GPU back (`NVHPL_GPU_RESERVE_MB`) and fills the rest: N =
+      121856 on four 40 GB A100s, 35-37 GiB used. The same rule gives
+      190464 for four 80 GB GPUs, the N of NVIDIA's own `HPL-4GPUs.dat`.
+      NB 1024, P x Q as square as the rank count divides, P <= Q. At
+      `smoke`, N = 20480. `NVHPL_N` overrides.
+    - **The launch**: `run_xhpl` sources the archive's
+      `hpc-benchmarks-gpu-env.sh`, so NCCL and NVSHMEM come from the
+      archive's `lib/` and each MPI family gets NVIDIA's settings (the Cray
+      ones for mpich), and sets what `hpl.sh` would. NCCL from the
+      `nvhpc/26.1` module (D9) is not used: step 0 found the two equal, and
+      the pin would move the CPU nodes' nvhpc cells. It stays the way to one
+      NCCL for every GPU app, once that pin is made.
+    - **`extract`** reads the `WC` result line, HPL-NVIDIA's per-GPU rate
+      in parentheses, and the residual check; the norms printed after the
+      check begin with `||Ax-b||_oo` too, and are not it.
+    - **The sweep** (`derecho-nvhpl`, jobs 8476627-28, 1 node, 4 ranks x 16
+      cores, one a GPU on its NUMA domain; 6 runs, all PASSED, every
+      placement ok), median of 3:
+
+      | image | TFLOP/s | a GPU | HPL time | N | residual |
+      |---|---|---|---|---|---|
+      | nvhpc + mpich, `-cuda` | **63.27** | 15.82 | 19.07 s | 121856 | 2.9e-4 |
+      | nvhpc + openmpi, `-cuda` | **65.04** | 16.26 | 18.55 s | 121856 | 2.9e-4 |
+
+      81-83% of four A100s' 19.5 TFLOP/s FP64 tensor peak, against step 0's
+      53.7 at N = 100352. Each image's three runs agree within 0.2%, and
+      the development runs (jobs 8476331-32) gave the same, so Open MPI's
+      2.8% lead is real. Unlike `stream_test`, the two archives' `xhpl`
+      differ (sha256 `cfa61717...` mpich, `3e16dd09...` openmpi), as do the
+      host MPIs; which one makes the difference is not known.
+      Results in `/glade/derecho/scratch/kedziora/hpc-dev-app-runners-results/2026-12-nvhpl/`.
+    - **Across nodes (2026-12-11).** The same four GPUs and N = 121856, as
+      1 node x 4, 2 nodes x 2 and 4 nodes x 1 ranks (`placement.nodes`,
+      `derecho-nvhpl.yaml`), with four network setups. The two plugin setups
+      ran from scratchpad experiments, because they name the 26.10 test
+      stack's scratch paths (`use_modules`):
+      - NCCL over TCP sockets (`HPL_P2P_AS_BCAST=1`, the archive's NCCL
+        2.29.2, no plugin);
+      - the broadcast over host MPI (`HPL_P2P_AS_BCAST=3`);
+      - the plugin with the archive's NCCL (26.10's `aws-ofi-nccl/1.19.0`
+        through `NCCL_NET_PLUGIN`, `NCCL_NET_GDR_LEVEL=PHB`);
+      - the plugin with 26.10's `nccl/2.29.7-1` (`NCCL_PATH`, which the
+        archive's env script honours).
+
+      TFLOP/s, median of 3; every completed run PASSED, and repeats agree
+      within 1%:
+
+      | setup | mpich 1 | mpich 2 | mpich 4 | openmpi 1 | openmpi 2 | openmpi 4 |
+      |---|---|---|---|---|---|---|
+      | one node, NVSHMEM off | 63.4 | | | 61.1 | | |
+      | one node, NVSHMEM on | segfaults | | | **64.6** | | |
+      | NCCL over TCP sockets | | 57.3 | 20.5 | | 54.2 | 16.3 |
+      | broadcast over MPI | | 56.8 | 20.3 | | 54.1 | 16.4 |
+      | plugin, NCCL 2.29.2 | | **63.9** | **61.0** | | 61.1 | 57.5 |
+      | plugin, NCCL 2.29.7 | | 63.4 | 60.8 | | 61.1 | 57.5 |
+
+      (Open MPI's plugin rows are with the lnx settings below; with
+      `FI_PROVIDER=cxi` instead, 60.7-60.8 and 57.8.)
+      - **The plugin is what makes more than one node pay.** Over sockets,
+        four nodes give a third of one node; with the plugin, 96% (mpich)
+        and 94% (Open MPI). NCCL's log shows "Loaded net plugin Libfabric",
+        provider `cxi`, and every channel between nodes `GDRDMA`, each rank
+        on the NIC beside its GPU (`NET/Libfabric/0` and `/1`). The NCCL
+        version changes nothing.
+      - **The broadcast over MPI doesn't help:** the row swaps still go
+        through NCCL, over sockets.
+      - **Under the `openmpi` module the plugin finds no provider** ("No
+        eligible providers") and NCCL quietly uses sockets: the module's
+        `FI_PROVIDER=cxi+shm:lnx` matches no provider (the bare-metal OSU
+        study, `/glade/derecho/scratch/kedziora/runs/osu-baremetal-2026-10-22/`,
+        finding 3). `FI_PROVIDER=cxi`, or the study's
+        `FI_PROVIDER=lnx,cxi,shm`, `FI_LNX_PROV_LINKS=cxi+shm`,
+        `OMPI_MCA_mtl_ofi_provider_include=lnx`, `OMPI_MCA_mtl_ofi_av=table`
+        and `OMPI_MCA_btl_tcp_if_include=hsn0`, fixes it; the two are within
+        0.7%. `NCCL_NET=Libfabric` (the 1.19 plugin's name, not "AWS
+        Libfabric") makes a missing plugin fail rather than fall back.
+      - **NVSHMEM must be off between nodes.** The openmpi archive leaves it
+        on, with an InfiniBand remote transport, and every 2- and 4-node run
+        failed at its init ("Peer GPU 0 is not accessible"). `run_xhpl` now
+        sets `HPL_USE_NVSHMEM=0` when `HPCRUN_NODES > 1`, unless the
+        experiment sets it. The mpich archive turns it off itself, and
+        forcing it on segfaults rank 0.
+      - **NVSHMEM is Open MPI's lead on one node:** 64.6 with it, 61.1
+        without. With it off, Open MPI trails mpich by 4-5% at every node
+        count.
+      - Results in `.../2026-12-nvhpl/` (`derecho-nvhpl-nodes`,
+        `derecho-nvhpl-ofi`, `derecho-nvhpl-ofi-nccl2297`, `openmpi-nodes`,
+        `openmpi-ofi-cxi`, `openmpi-ofi-lnx`, `nvshmem-1node`).
 - **`hpl` (CPU nodes): netlib HPL 2.3 on the base's OpenBLAS** (CBLAS; serial, so one rank
   a core), CPU nodes only to begin with.
   - `prepare` writes `HPL.dat`: N from `HPCRUN_MEM_PER_NODE_MB` and the node
@@ -1435,8 +1532,8 @@ part of this phase's acceptance.
   `MPICH_SMP_SINGLE_COPY_MODE=NONE`, which turns off GPU IPC: with XPMEM, 88
   GB/s between two A100s (step 3, "Single copy"). The 16 us at 8 bytes stands.
   It is below the GPU IPC threshold.
-- **Across nodes** nothing GPU-related has been run. The two-node OSU run that
-  the earlier work did is part of step 5.
+- **Across nodes** only `nvhpl` has run (2026-12-11, step 4). The two-node
+  OSU run that the earlier work did is part of step 5.
 - **HPL-NVIDIA across nodes needs NCCL to reach Slingshot.**
   - Within a node, NCCL uses NVLink.
   - Across nodes, it needs a libfabric network plugin, aws-ofi-nccl. None of
@@ -1445,12 +1542,18 @@ part of this phase's acceptance.
     - Derecho's 25.10 module tree (`module spider nccl` and `aws-ofi-nccl` find
       nothing);
     - `nvhpc/26.1`, whose plugins are InfiniBand ones (D9).
-  - Without it NCCL falls back to TCP sockets. Until then a multi-node `nvhpl`
-    cell uses host MPI for its broadcast (`HPL_P2P_AS_BCAST=3`), or stays on
-    one node.
+  - Without it NCCL falls back to TCP sockets: on four nodes, 20.5 TFLOP/s
+    against 63.4 on one (measured 2026-12-11, step 4's `nvhpl` entry). Host
+    MPI for the broadcast (`HPL_P2P_AS_BCAST=3`) doesn't help. Until then a
+    multi-node `nvhpl` cell stays on one node.
   - The fix is a site build of aws-ofi-nccl against Derecho's libfabric, as a
     module or in a Spack downstream. It is declared as one more
     `host_software` entry and found through `NCCL_NET_PLUGIN`.
+    - The 26.10 test stack has one, `aws-ofi-nccl/1.19.0`: with it four
+      nodes give 61.0 TFLOP/s. Declare it when the site publishes 26.10,
+      with `NCCL_NET=Libfabric` and `NCCL_NET_GDR_LEVEL=PHB`, and for the
+      openmpi image the lnx settings (the `openmpi` module's
+      `FI_PROVIDER` hides `cxi` from the plugin).
 - ~~**Six copies of a contract-only image.**~~ Settled by D9: the GPU node type
   builds nvhpc images only, two per app.
 - **The nvhpc pin moves the CPU nodes too** (D9). `nvhpc/26.1` instead of the
