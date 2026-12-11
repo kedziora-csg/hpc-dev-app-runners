@@ -454,6 +454,20 @@ want "nvhpl: launch runs xhpl through its wrapper, on the cell's HPL.dat" \
      "${APPD}/nvhpl/run_xhpl /opt/nvidia-hpc-benchmarks/hpl-linux-x86_64/xhpl ${run}/HPL.dat" \
      "$(app_argv)"
 
+# run_xhpl and NVSHMEM: a stand-in archive whose env script, like the mpich
+# one, forces it off, and whose xhpl prints what it was given.
+fake="${TMP}/nvhpl-archive"; mkdir -p "${fake}/hpl-linux-x86_64"
+printf 'export HPL_USE_NVSHMEM=0\n' > "${fake}/hpc-benchmarks-gpu-env.sh"
+printf '#!/bin/bash\necho "nvshmem=${HPL_USE_NVSHMEM:-unset}"\n' > "${fake}/hpl-linux-x86_64/xhpl"
+chmod +x "${fake}/hpl-linux-x86_64/xhpl"
+want "nvhpl: run_xhpl keeps an experiment's HPL_USE_NVSHMEM over the archive's" "nvshmem=1" \
+     "$(HPL_USE_NVSHMEM=1 HPCRUN_NODES=1 "${APPD}/nvhpl/run_xhpl" "${fake}/hpl-linux-x86_64/xhpl" x)"
+: > "${fake}/hpc-benchmarks-gpu-env.sh"     # the openmpi archive's: NVSHMEM on
+want "nvhpl: on one node, the archive's NVSHMEM default stands" "nvshmem=unset" \
+     "$(env -u HPL_USE_NVSHMEM HPCRUN_NODES=1 "${APPD}/nvhpl/run_xhpl" "${fake}/hpl-linux-x86_64/xhpl" x)"
+want "nvhpl: across nodes, no NVSHMEM (no InfiniBand for it)" "nvshmem=0" \
+     "$(env -u HPL_USE_NVSHMEM HPCRUN_NODES=2 "${APPD}/nvhpl/run_xhpl" "${fake}/hpl-linux-x86_64/xhpl" x)"
+
 # extract against a real run: HPL-NVIDIA 26.02.04, N 20480 on four A100s,
 # openmpi, job 8476281, 2026-12-10 (the progress lines trimmed).
 cat > "${run}/app.out" <<'HPLOUT'

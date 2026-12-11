@@ -11,8 +11,21 @@
 #-------------------------------------------------------------------------------
 xhpl="$1"; shift
 root="$(cd "$(dirname "${xhpl}")/.." && pwd)"
+# The mpich archive's script sets HPL_USE_NVSHMEM=0 outright; a value the
+# experiment chose (a variant) is kept over it.
+asked_nvshmem="${HPL_USE_NVSHMEM:-}"
 # shellcheck disable=SC1091
 . "${root}/hpc-benchmarks-gpu-env.sh"
+# NVSHMEM between nodes needs a remote transport.  The openmpi archive leaves
+# it at NVSHMEM's default, InfiniBand, which Derecho does not have: across
+# nodes its init fails ("Peer GPU 0 is not accessible").  So HPL does without
+# NVSHMEM when the job spans nodes, as the mpich archive's settings always do,
+# unless the experiment says otherwise.
+if [ -n "${asked_nvshmem}" ]; then
+    export HPL_USE_NVSHMEM="${asked_nvshmem}"
+elif [ "${HPCRUN_NODES:-1}" -gt 1 ] 2>/dev/null; then
+    export HPL_USE_NVSHMEM=0
+fi
 export NVSHMEM_DISABLE_NCCL="${NVSHMEM_DISABLE_NCCL:-1}"
 export NVSHMEM_SYMMETRIC_SIZE="${NVSHMEM_SYMMETRIC_SIZE:-2.7G}"
 export NVSHMEM_DISABLE_GDRCOPY="${NVSHMEM_DISABLE_GDRCOPY:-1}"
