@@ -1,0 +1,6 @@
+# hpl's optimization flags, by COMPILER_FAMILY (see apps/lib/flags.sh).
+# The target (-march=/-tp=) is added by build.sh.  HPL's own code is the panel
+# factorization, the swaps and the updates' bookkeeping; its time is in DGEMM,
+# which is OpenBLAS's, dispatched at run time.  -O3 and nothing riskier: a
+# fast-math flag could perturb HPL's residual check.
+default: -O3

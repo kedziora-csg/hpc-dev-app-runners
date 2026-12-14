@@ -1,0 +1,34 @@
+# HPL -- netlib's High-Performance Linpack 2.3 on the base image's OpenBLAS.
+#
+# Only the top-level scalars are read inside the job (by hpcrun/lib/app_contract.sh);
+# everything nested is for host-side tools.
+app: hpl
+version: "2.3"
+binary: /container/bin/xhpl
+primary_fom: gflops
+
+requires:
+  mpi: true
+  openmp: false
+  min_ranks: 1
+
+figures_of_merit:
+  gflops: {units: GFLOP/s, better: higher}
+  hpl_time_s: {units: s, better: lower}
+  residual: {units: "", better: lower}
+  wall_s: {units: s, better: lower, provided_by: runner}
+
+success_criteria:
+  app_self_validates: true
+
+notes: |
+  Built on the base's OpenBLAS @OPENBLAS_VERSION@ (DYNAMIC_ARCH).
+  MPI only: the base's OpenBLAS is single-threaded, so one rank a core.
+  HPL reads ./HPL.dat; prepare writes one per cell.  N fills HPL_MEM_FRACTION
+  (0.8) of the job's memory, HPCRUN_MEM_PER_NODE_MB times the node count, as
+  N^2 doubles; NB 192 (HPL_NB); P x Q as square as the rank count divides,
+  P <= Q.  HPL_N overrides N.
+
+  The time is in DGEMM, which OpenBLAS picks from CPUID at run time, so the
+  image's compiler and -march= reach only HPL's own code.  A comparison of
+  images is mostly a comparison of MPI and placement, not of compilers.
