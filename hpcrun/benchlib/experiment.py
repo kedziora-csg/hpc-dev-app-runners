@@ -89,7 +89,10 @@ class Job(object):
         self.image = image
         self.app = app
         self.cells = cells
-        self.nodes = defaults["nodes"]
+        # A placement may state its own node count; the expansion has already
+        # refused a job whose cells disagree on it.
+        self.nodes = cells[0].placement.get("nodes", defaults["nodes"]) \
+            if cells else defaults["nodes"]
         self.walltime = defaults["walltime"]
         self.repeats = defaults["repeats"]
         self.scale = app.get("scale") or defaults["scale"]
@@ -356,6 +359,22 @@ def expand(exp, profile=None, images=None):
         key = "-".join([_coord_name("images", image)] +
                        [_coord_name(a, fixed[a]) for a in naming])
         jobs.append(Job(key, image, app, cells, exp.defaults))
+
+    # One job is one node count.  Placements that state different ones cannot
+    # share a job: every cell of it would run on the largest.
+    problems = []
+    for job in jobs:
+        counts = sorted(set(c.placement.get("nodes", exp.defaults["nodes"])
+                            for c in job.cells))
+        if len(counts) > 1:
+            problem = ("placements of one job ask for %s nodes: a job has one node "
+                       "count, so take placements out of sweep.per_job"
+                       % " and ".join(str(n) for n in counts))
+            if problem not in problems:
+                problems.append(problem)
+    if problems:
+        raise BenchError("%s asks for a geometry this site cannot run" % exp.path,
+                         EXIT_GEOMETRY, problems)
 
     # A span wider than the threads is only what it says under spread: close
     # packs the threads onto the first cores of the span and leaves the rest

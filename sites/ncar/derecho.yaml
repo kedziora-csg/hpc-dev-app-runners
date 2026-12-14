@@ -117,13 +117,13 @@ subclusters:
     # The images are the factory's -cuda builds, nvhpc only: OpenACC and CUDA
     # Fortran build only with it, and NVIDIA's own benchmarks do not care which
     # compiler the image has (GpuNodesPlan.md, D9).  sm80 is the A100.
-    # nvstream is NVIDIA-STREAM from the site's install (host_software below):
-    # its image carries only the contract, so its name has no target.  nvhpl
-    # comes with its contract.  The base set runs OSU, with device buffers.
+    # nvstream and nvhpl are NVIDIA-STREAM and HPL-NVIDIA from the site's
+    # install (host_software below): their images carry only the contract, so
+    # their names have no target.  The base set runs OSU, with device buffers.
     images:
       gpu: {runtime: cuda, target: sm80, arch: -arch=sm_80}
       compilers: [nvhpc]
-      apps: [nvstream]
+      apps: [nvstream, nvhpl]
     # Measured on deg0051 (job 8018411, 2026-10-30) with lscpu, numactl and
     # nvidia-smi, and pbsnodes deg0066 for what PBS offers.
     node:

@@ -283,7 +283,7 @@ print(len([p for p in sitefile.cross_checks(sf.data) if "exclude" in p]))')"
 # A sub-cluster's images: replaces the cluster's key by key: the cpu nodes run
 # the nine, the a100 nodes only nvhpc on -cuda bases, and no CPU app.
 want "derecho's base set on each node type is its own" \
-    "cpu 9 derecho-blas,derecho-heffte,derecho-hpcg,derecho-stream | a100 leap-nvhpc-mpich-cuda.sif leap-nvhpc-openmpi-cuda.sif derecho-nvstream" \
+    "cpu 9 derecho-blas,derecho-heffte,derecho-hpcg,derecho-stream | a100 leap-nvhpc-mpich-cuda.sif leap-nvhpc-openmpi-cuda.sif derecho-nvhpl,derecho-nvstream" \
     "$(python3 -c 'import sys
 sys.path.insert(0, ".")
 from benchlib import sitefile
@@ -700,6 +700,20 @@ want "the job binds a rank to its span, and runs its threads" \
            "$(sed -n "s/^HPCRUN_CELL_0_THREADS='*\([0-9]*\)'*/\1/p" "${f}")" \
            "$(sed -n "s/^HPCRUN_CELL_0_CORES_PER_RANK='*\([0-9]*\)'*/\1/p" "${f}")"
        grep -o 'ncpus=[0-9]*' "$(dirname "${f}")/job.pbs" | head -1)"
+# placement.nodes: one experiment, several node counts, one job each.
+nodes_case="$(printf '%s\n' "${base}" | sed 's/placements: \[.*\]/placements: [{name: one, nodes: 1, ranks_per_node: 128, threads: 1}, {name: two, nodes: 2, ranks_per_node: 128, threads: 1}]/;s/matrix: \[images, apps, placements\], per_job: \[placements\]/matrix: [images, apps, placements]/')"
+case_exit "placements on 1 and 2 nodes, each its own job (0)" 0 "${nodes_case}"
+case_exit "...but not in one job (4)" 4 "$(printf '%s\n' "${nodes_case}" | sed 's/matrix: \[images, apps, placements\]}/matrix: [images, apps, placements], per_job: [placements]}/')"
+printf '%s\n' "${nodes_case}" > "${TMP}/case.yaml"
+want "a placement's nodes is its job's, over defaults.nodes and --nodes" \
+    "one 1 select=1 | two 2 select=2" \
+    "$(./submit "${TMP}/case.yaml" --dry-run --nodes 3 --account X --results-dir "${TMP}/nodes" >/dev/null 2>&1
+       for p in one two; do
+           d="$(ls -d "${TMP}"/nodes/*-"${p}")"
+           printf '%s %s %s' "${p}" "$(sed -n "s/^HPCRUN_NODES='*\([0-9]*\)'*/\1/p" "${d}/job.env")" \
+               "$(grep -o 'select=[0-9]*' "${d}/job.pbs" | head -1)"
+           [ "${p}" = one ] && printf ' | '
+       done)"
 case_exit "a missing .sif is image-missing (5)"   5 "$(printf '%s\n' "${base}" | sed 's/leap-oneapi-mpich-hpcg-znver3.sif/nosuch.sif/')"
 ./validate no-such-experiment >/dev/null 2>&1
 want "an unknown experiment name is config-invalid (3)" 3 "$?"

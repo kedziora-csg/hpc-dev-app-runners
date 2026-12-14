@@ -1,0 +1,57 @@
+# nvhpl -- HPL-NVIDIA, NVIDIA's CUDA build of HPL, one rank a GPU.  The GPU side
+# of GpuNodesPlan.md step 4, beside netlib HPL on the CPU nodes (hpl), under
+# the same figure names.
+#
+# The binary is the site's, not the image's: NVIDIA's license forbids
+# redistribution, so the image carries only this contract, and the cluster's
+# host_software: nvidia_hpc_benchmarks is bound at /opt/nvidia-hpc-benchmarks
+# (D8).  run.meta records that install's version and path and the binary's
+# sha256; version here is the release this contract was written against.
+app: nvhpl
+version: "26.02.04"
+binary: /opt/nvidia-hpc-benchmarks/hpl-linux-x86_64/xhpl
+primary_fom: gflops
+
+requires:
+  mpi: true
+  openmp: true
+  min_ranks: 1
+  gpu: cuda
+  host_software: [nvidia_hpc_benchmarks]
+
+figures_of_merit:
+  gflops:          {units: GFLOP/s, better: higher, note: "HPL's rate for the whole run, every GPU together"}
+  gflops_per_gpu:  {units: GFLOP/s, better: higher, note: "HPL-NVIDIA's own per-GPU figure"}
+  hpl_time_s:      {units: s, better: lower, note: "HPL's timed factorisation and solve"}
+  residual:        {units: "", better: lower, note: "HPL's scaled residual; under 16 passes"}
+  wall_s:          {units: s, better: lower, provided_by: runner}
+
+success_criteria:
+  app_self_validates: true
+
+notes: |
+  One MPI rank a GPU: the runner gives each rank the GPU on its NUMA domain
+  (CUDA_VISIBLE_DEVICES), and prepare declines a rank that sees none or
+  several.  GPUs talk to each other through NCCL, which HPL-NVIDIA uses for
+  its broadcasts (HPL_P2P_AS_BCAST=1, its default), and pivot over host MPI,
+  so this needs no GPU-aware MPI.
+
+  prepare writes HPL.dat in the shape of the archive's sample-dat files: NB
+  1024, P x Q from the rank count (as square as it divides, P <= Q,
+  column-major), and N the largest multiple of NB whose N^2 doubles fit in
+  the GPUs' memory less NVHPL_GPU_RESERVE_MB (12 GiB) on each: 121856 for four
+  40 GB A100s.  The reserve is HPL-NVIDIA's own, measured: at N = 134144 it
+  reported 38.2 GiB of buffers and 2.6-4.5 GiB of system use a GPU, beside
+  33.5 GiB of matrix, and ran out of memory.  The same rule gives 190464 for
+  four 80 GB GPUs, the N of NVIDIA's HPL-4GPUs.dat.  At HPCRUN_SCALE=smoke,
+  N = 20480.  NVHPL_N overrides N.
+
+  The run wrapper, run_xhpl, sources the archive's hpc-benchmarks-gpu-env.sh,
+  so NCCL and NVSHMEM come from the archive's lib/ and the MPI family's
+  settings are NVIDIA's (for the mpich archive, those for an HPE Cray system),
+  and sets what the archive's hpl.sh would.  It does not call hpl.sh, which
+  cannot find the local rank under PALS.
+
+  HPL's residual check is the verdict: valid=true when every result line
+  PASSED.  A short run like this is a measurement of the node, not a tuned
+  HPL submission.
