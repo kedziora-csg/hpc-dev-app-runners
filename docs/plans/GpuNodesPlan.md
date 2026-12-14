@@ -1545,6 +1545,69 @@ McCalpin's own code on the CPU gives the closer comparison.
       one A100 node does HPL 18.5-18.8 times as fast as one CPU node.
       Results in `/glade/derecho/scratch/kedziora/hpc-dev-app-runners-results/2026-12-hpl/`,
       and on the `hpl` sheet of `2026-12-nvhpl/nvhpl-across-nodes.xlsx`.
+    - **Tuning (2026-12-14).** Published runs reach 3.9-4.25 TFLOP/s on a
+      node of two 64-core Milan-X 7773X, with ranks x threads on a threaded
+      BLAS. Stockholm's README: 4.246 at N 351680 (about 1 TB of matrix), NB
+      224, 4 x 8 ranks x 4 threads. HPC Systems' report (netlib HPL 2.3, AOCC,
+      AOCL 4.0, Open MPI): 3.92 at N 140000, rising to 4.14 at 220000. Two
+      things were tried, each against the 3.433 above.
+      - **NB and N** (`hpl-sweep`, jobs 8524110-15, gcc14 + Open MPI, 128 x 1;
+        18 runs, all PASSED), median of 3, TFLOP/s:
+
+        | NB | N from 0.8 of memory | from 0.9 |
+        |---|---|---|
+        | 192 | 3.421 | 3.413 |
+        | 224 | 3.429 | **3.462** |
+        | 232 | 3.444 | 3.452 |
+
+        At most 1%. NB and N are not the gap.
+      - **An OpenMP OpenBLAS built with each image's own compiler.** The
+        base's OpenBLAS is single-threaded and built with the system gcc
+        (the factory's choice: a serial library has no runtime to clash).
+        A threaded one built the same way would put gcc's OpenMP runtime
+        into icx and nvc apps beside their own, and a pthreads one would
+        ignore `OMP_PROC_BIND` and start threads inside an app's parallel
+        regions. So `apps/hpl/build.sh` builds OpenBLAS 0.3.30 again with
+        `USE_OPENMP=1`, with the image's compiler, as `libopenblas_omp`,
+        and links `xhpl-omp` to it; `HPL_BLAS=omp` runs it (a `launch`
+        hook; `prepare` declines the cell where the image has none).
+        - **Every compiler builds it**, gcc, icx (with
+          `-fp-model=precise`) and nvc, the base's flags otherwise
+          (`DYNAMIC_ARCH`, `TARGET=GENERIC`, BLAS and CBLAS), in about
+          3 minutes on 40 cores. Each library needs only its own
+          compiler's runtime: `libgomp`, `libiomp5`, `libnvomp`.
+        - In the gcc14 image the loader finds the system's `libgomp`
+          (`/usr/lib64`), not gcc 14's; one runtime either way, but an
+          rpath would make it the compiler's own.
+        - `hpl-ompblas`, jobs 8524878-89, the Open MPI images, NB 192, N from
+          0.8 of memory; 24 runs, all PASSED, every placement ok. Median of
+          2, TFLOP/s:
+
+          | compiler | 128 x 1 | 32 x 4 | 16 x 8 | 8 x 16 | serial `xhpl`, 128 x 1 | best against serial |
+          |---|---|---|---|---|---|---|
+          | gcc14 | 3.431 | **3.530** | 3.421 | 3.408 | 3.433 | +2.8% |
+          | oneapi | 3.422 | 3.456 | 3.378 | 3.354 | 3.428 | +0.8% |
+          | nvhpc | 3.429 | 3.497 | 3.404 | 3.330 | 3.425 | +2.1% |
+
+        - **32 x 4 is best, by 1-3%**, for every compiler. At 128 x 1 the
+          threaded library costs nothing (within 0.1% of serial). Wider ranks
+          lose again, with more spread (up to 4%): netlib HPL's panel
+          factorization is one thread a rank, and it is on the critical path.
+        - **So the gap to 3.9-4.25 is mostly not the BLAS's threading.**
+          Part of it is N: a CPU node's 230 GiB holds N 157000, while
+          Stockholm's 4.25 used N 351680, and HPC Systems' rate rose 6% from
+          N 140000 to 220000. At a like N (their 3.92 at 140000), the gap is
+          about 11%. Their 7773X has a lower base clock (2.2 GHz against 2.45)
+          but 3x the L3, and they ran AOCL's BLIS, not OpenBLAS. HPC Systems
+          ran netlib HPL 2.3 too, so the BLAS and the cache are the likely
+          remainder. Neither was measured here.
+        - **For the factory:** building a threaded OpenBLAS with each image's
+          compiler is feasible, and the design this prototype argues for; for
+          HPL alone it is worth 1-3%. It belongs in the factory if an OpenMP
+          app that calls BLAS needs it, not for HPL.
+      - Results in `.../2026-12-hpl/` (`hpl-sweep`, `hpl-ompblas`), and on
+        the `hpl tuning (CPU node)` sheet of
+        `2026-12-nvhpl/nvhpl-across-nodes.xlsx`.
 
 ### Step 5 -- builds and acceptance
 
