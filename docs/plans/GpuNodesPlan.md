@@ -3,7 +3,8 @@
 Status: **proposed 2026-10-30. Steps 1 and 2 done, step 3 mostly done
 (2026-11-09). Step 4: `stream` on the CPU nodes done and measured
 (2026-12-08), with aocc and gcc16 added (2026-12-10); `nvstream` on the
-A100s done (2026-12-10); `nvhpl` too (2026-12-10); `hpl` next, then step 5.** Step 0 ran the same day
+A100s done (2026-12-10); `nvhpl` too (2026-12-10), and across nodes
+(2026-12-11 to 14); `hpl` on the CPU nodes (2026-12-14). Step 5 next.** Step 0 ran the same day
 on `deg0051` (job 8018411), and its results are under step 0 below. The CUDA
 path works from inside the image. Each rank's GPU must be chosen by NUMA
 domain, not by local rank. GPU-aware Cray MPICH works through the ABI shim,
@@ -1506,6 +1507,44 @@ McCalpin's own code on the CPU gives the closer comparison.
   - HPL's time is spent in DGEMM, which OpenBLAS dispatches at run time, so this
     is not the "first compute-bound app" that 5b wanted for measuring an app's
     own tuned loops.
+  - **Done, 2026-12-14.** As designed, with these specifics:
+    - **MPI only**, one rank a core: the base's OpenBLAS (0.3.30,
+      `DYNAMIC_ARCH`) is single-threaded. CBLAS through `HPL_CALL_CBLAS`,
+      HPL's own `Make.<arch>` (not its autoconf), OpenBLAS in the rpath.
+      `leap-{oneapi,gcc14,nvhpc}-{mpich,openmpi}-hpl-znver3`, app workflow
+      run 49352112012. aocc and gcc16 are excluded, as for `hpcg`.
+    - **`HPL_dlamch.c` at `-O0`.** HPL builds it with `CCNOOPT`, no `-O`
+      flag, which gcc takes as `-O0` and icx as `-O2`. Under icx, eps came
+      out 0, every residual `inf`, every check FAILED. `build.sh` says
+      `-O0`. `-fp-model=precise` alone did not fix it.
+    - **`prepare`**: N fills `HPL_MEM_FRACTION` (0.8) of the job's memory,
+      `HPCRUN_MEM_PER_NODE_MB` x the node count, as N^2 doubles: 157056 on
+      a CPU node's 230 GiB. NB 192 (`HPL_NB`), P x Q as square as the rank
+      count divides, P <= Q (8 x 16), row-major. `HPL_N` overrides N.
+      Each run takes about 13 minutes.
+    - **The sweep** (`derecho-hpl`, jobs 8521745-50, 1 node, 128 ranks x 1
+      core; 18 runs, all PASSED, every placement ok), median of 3:
+
+      | image | TFLOP/s | HPL time | spread |
+      |---|---|---|---|
+      | gcc14 + openmpi | **3.433** | 752 s | 0.6% |
+      | oneapi + openmpi | 3.428 | 753 s | 0.5% |
+      | nvhpc + openmpi | 3.425 | 754 s | 0.2% |
+      | oneapi + mpich | 3.366 | 767 s | 0.5% |
+      | nvhpc + mpich | 3.302 | 782 s | 1.0% |
+      | gcc14 + mpich | 3.292 | 785 s | 1.0% |
+
+      - **The MPI decides, not the compiler.** The three Open MPI images
+        are within 0.3% of each other and 2-4% ahead of the MPICH ones
+        (Cray MPICH through the ABI shim). Within an MPI the compilers
+        differ by 2% at most: DGEMM is OpenBLAS's, the same in every image.
+      - 68% of the node's 5.02 TFLOP/s FP64 peak at the 2.45 GHz base clock
+        (128 cores x 16 flops a cycle with AVX2 FMA).
+    - **Against the A100 node** (`nvhpl`, one node, the same N-from-memory
+      rule): 63.4 TFLOP/s with mpich, 64.6 with Open MPI and NVSHMEM, so
+      one A100 node does HPL 18.5-18.8 times as fast as one CPU node.
+      Results in `/glade/derecho/scratch/kedziora/hpc-dev-app-runners-results/2026-12-hpl/`,
+      and on the `hpl` sheet of `2026-12-nvhpl/nvhpl-across-nodes.xlsx`.
 
 ### Step 5 -- builds and acceptance
 
