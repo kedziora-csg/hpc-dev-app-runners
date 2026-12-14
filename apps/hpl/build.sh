@@ -130,30 +130,63 @@ cp ${HPL_SRC}/bin/container/xhpl ${HPL_SRC}/bin/container/HPL.dat ${HPL_INSTALL_
 ln -sf ${HPL_INSTALL_DIR}/bin/xhpl ${INSTALL_ROOT}/bin/xhpl
 
 #-------------------------------------------------------------------------------
-# A prototype for the factory: xhpl-omp, the same HPL on an OpenMP-threaded
-# OpenBLAS built here with the image's OWN compiler, so that its threads run
-# on the compiler's OpenMP runtime -- the one an OpenMP app of this image
-# already loads -- and follow OMP_NUM_THREADS, OMP_PROC_BIND and OMP_PLACES as
-# the runner sets them.  The base's single-threaded OpenBLAS is built with the
-# system gcc (factory Dockerfile, blaslibs), which is right for a serial
-# library: it has no runtime to clash.  The question here is whether ranks x
-# threads beats one rank a core, and whether each compiler can build OpenBLAS
-# at all; if both answers are yes, the library belongs in the factory.
+# Prototypes: the same HPL on other BLAS libraries, each built here and
+# linked into its own xhpl-<name>, chosen at run time by HPL_BLAS=<name>
+# (apps/hpl/app.d/launch).  A library that does not build leaves the image
+# without its xhpl-<name>, says so in app.yaml, and prepare declines the cell.
+#
+# hpl_link <name> <libdir> <incdir> <lib> <link flags> -- HPL again, from the
+# same Make.container but for that library, installed as xhpl-<name>; prints
+# the OpenMP runtimes it loads (one is the point).
+#-------------------------------------------------------------------------------
+hpl_link () {
+    local name="$1" libdir="$2" incdir="$3" lib="$4" lflags="$5"
+    sed -e "s|^ARCH .*|ARCH         = container-${name}|" \
+        -e "s|^LAdir .*|LAdir        = ${libdir}|" \
+        -e "s|^LAinc .*|LAinc        = -I${incdir}|" \
+        -e "s|-lopenblas\$|-l${lib}|" \
+        -e "s|^LINKFLAGS .*|LINKFLAGS    = \$(CCFLAGS) ${lflags}|" \
+        ${HPL_SRC}/Make.container > ${HPL_SRC}/Make.container-${name}
+    cd ${HPL_SRC}
+    make --no-print-directory arch=container-${name} > ${STAGE_DIR}/hpl-${name}-make.log 2>&1 \
+        || { tail -n 50 ${STAGE_DIR}/hpl-${name}-make.log; echo "xhpl-${name} failed to build"; return 1; }
+    cp ${HPL_SRC}/bin/container-${name}/xhpl ${HPL_INSTALL_DIR}/bin/xhpl-${name}
+    ln -sf ${HPL_INSTALL_DIR}/bin/xhpl-${name} ${INSTALL_ROOT}/bin/xhpl-${name}
+    echo "xhpl-${name}'s BLAS and OpenMP runtimes:"
+    ldd ${HPL_INSTALL_DIR}/bin/xhpl-${name} | grep -E -i 'blas|blis|omp' || true
+}
+omp_runtimes () {
+    ldd "$1" | grep -E -o 'lib(gomp|iomp5|omp|nvomp)\.so[.0-9]*' | sort -u | tr '\n' ' '
+}
+
+# The flag that links the compiler's OpenMP runtime, probed as
+# apps/stream/build.sh does.
+omp_flag=""
+printf '#include <omp.h>\nint main (void) { return omp_get_max_threads () > 0 ? 0 : 1; }\n' > ${STAGE_DIR}/ompprobe.c
+for flag in -qopenmp -fopenmp -mp; do
+    ${MPICC} ${flag} -o ${STAGE_DIR}/ompprobe ${STAGE_DIR}/ompprobe.c >/dev/null 2>&1 && { omp_flag="${flag}"; break; }
+done
+rm -f ${STAGE_DIR}/ompprobe ${STAGE_DIR}/ompprobe.c
+
+#-------------------------------------------------------------------------------
+# xhpl-omp (HPL_BLAS=omp): OpenBLAS, OpenMP-threaded and built with the image's
+# OWN compiler, so that its threads run on the compiler's OpenMP runtime -- the
+# one an OpenMP app of this image already loads -- and follow OMP_NUM_THREADS,
+# OMP_PROC_BIND and OMP_PLACES as the runner sets them.  The base's
+# single-threaded OpenBLAS is built with the system gcc (factory Dockerfile,
+# blaslibs), which is right for a serial library: it has no runtime to clash.
 #
 #   * the base's OpenBLAS version and its flags (DYNAMIC_ARCH, TARGET=GENERIC,
-#     BLAS and CBLAS only), with USE_OPENMP=1 and LIBNAMESUFFIX=_omp (OpenBLAS adds no
-#     underscore of its own: libopenblas_omp.so), so the
-#     two libraries cannot be confused.
+#     BLAS and CBLAS only), with USE_OPENMP=1 and LIBNAMESUFFIX=_omp (OpenBLAS
+#     adds no underscore of its own: libopenblas_omp.so).
 #   * NO_AFFINITY=1: the OpenMP runtime places the threads, not OpenBLAS.
 #   * FC is named only because OpenBLAS probes it (the factory's note); the
 #     system gfortran, since nvfortran and ifx draw options it rejects.
 #   * icx assumes fast floating point unless told; -fp-model=precise.
-#   * HPL_OMP_BLAS=0 skips it.  A compiler that cannot build it leaves the image
-#     without xhpl-omp, says so in app.yaml, and prepare declines HPL_BLAS=omp.
+#   * HPL_OMP_BLAS=0 skips it.
 #-------------------------------------------------------------------------------
 HPL_OMP_BLAS="${HPL_OMP_BLAS:-1}"
 omp_blas_status="not built (HPL_OMP_BLAS=0)"
-omp_flag=""
 if [ "${HPL_OMP_BLAS}" != "0" ]; then
     ob_ver="${OPENBLAS_VERSION:-0.3.30}"
     ob_src="${STAGE_DIR}/OpenBLAS-${ob_ver}"
@@ -166,15 +199,6 @@ if [ "${HPL_OMP_BLAS}" != "0" ]; then
         aocc)   ob_cc="$(command -v clang)" ;;
         *)      ob_cc="" ;;
     esac
-
-    # The flag that links the compiler's OpenMP runtime into xhpl-omp, probed
-    # as apps/stream/build.sh does.
-    printf '#include <omp.h>\nint main (void) { return omp_get_max_threads () > 0 ? 0 : 1; }\n' > ${STAGE_DIR}/ompprobe.c
-    for flag in -qopenmp -fopenmp -mp; do
-        ${MPICC} ${flag} -o ${STAGE_DIR}/ompprobe ${STAGE_DIR}/ompprobe.c >/dev/null 2>&1 && { omp_flag="${flag}"; break; }
-    done
-    rm -f ${STAGE_DIR}/ompprobe ${STAGE_DIR}/ompprobe.c
-
     if [ -z "${ob_cc}" ] || [ -z "${omp_flag}" ]; then
         omp_blas_status="not built: no C compiler or OpenMP flag for ${COMPILER_FAMILY}"
     else
@@ -197,21 +221,8 @@ if [ "${HPL_OMP_BLAS}" != "0" ]; then
            && [ -f ${ob_prefix}/lib/libopenblas_omp.so ]; then
             rm -f ${ob_prefix}/lib/*.a
             echo "OpenBLAS with OpenMP built in $(( SECONDS - start )) s"
-            # HPL again, on it: the same Make.container but for the library.
-            sed -e "s|^ARCH .*|ARCH         = container-omp|" \
-                -e "s|^LAdir .*|LAdir        = ${ob_prefix}/lib|" \
-                -e "s|^LAinc .*|LAinc        = -I${ob_prefix}/include|" \
-                -e "s|-lopenblas\$|-lopenblas_omp|" \
-                -e "s|^LINKFLAGS .*|LINKFLAGS    = \$(CCFLAGS) ${omp_flag}|" \
-                ${HPL_SRC}/Make.container > ${HPL_SRC}/Make.container-omp
-            cd ${HPL_SRC}
-            make --no-print-directory arch=container-omp > ${STAGE_DIR}/hpl-omp-make.log 2>&1 \
-                || { tail -n 50 ${STAGE_DIR}/hpl-omp-make.log; echo "xhpl-omp failed to build"; exit 1; }
-            cp ${HPL_SRC}/bin/container-omp/xhpl ${HPL_INSTALL_DIR}/bin/xhpl-omp
-            ln -sf ${HPL_INSTALL_DIR}/bin/xhpl-omp ${INSTALL_ROOT}/bin/xhpl-omp
-            echo "xhpl-omp's BLAS and OpenMP runtimes (one runtime is the point):"
-            ldd ${HPL_INSTALL_DIR}/bin/xhpl-omp | grep -E -i 'blas|omp' || true
-            omp_blas_status="built with ${ob_cc##*/} (${COMPILER_FAMILY}), OpenMP runtime: $(ldd ${HPL_INSTALL_DIR}/bin/xhpl-omp | grep -E -o 'lib(gomp|iomp5|omp|nvomp)\.so[.0-9]*' | sort -u | tr '\n' ' ')"
+            hpl_link omp ${ob_prefix}/lib ${ob_prefix}/include openblas_omp "${omp_flag}" || exit 1
+            omp_blas_status="built with ${ob_cc##*/} (${COMPILER_FAMILY}), OpenMP runtime: $(omp_runtimes ${HPL_INSTALL_DIR}/bin/xhpl-omp)"
         else
             tail -n 60 ${STAGE_DIR}/openblas-omp-make.log
             echo "OpenBLAS with OpenMP did NOT build with ${ob_cc}; this image gets no xhpl-omp"
@@ -221,6 +232,64 @@ if [ "${HPL_OMP_BLAS}" != "0" ]; then
     fi
 fi
 echo "OpenBLAS with OpenMP: ${omp_blas_status}"
+
+#-------------------------------------------------------------------------------
+# xhpl-blis (HPL_BLAS=blis): AMD's BLIS (AOCL-BLAS), which published HPL runs
+# on Zen use, against OpenBLAS's kernels.  Its `amdzen` configuration holds
+# kernels for every Zen (zen ... zen6) and a generic fallback, and picks one
+# from CPUID when the library loads, as OpenBLAS's DYNAMIC_ARCH does.
+#
+#   * OpenMP threading (--enable-threading=openmp), CBLAS on, shared only:
+#     libblis-mt.so.  BLIS takes BLIS_NUM_THREADS, else OMP_NUM_THREADS, so the
+#     runner's threads reach it.  AOCL's dynamic thread count stays on (its
+#     default), as in AMD's own builds.
+#   * The image's compiler where BLIS's configure knows it (gcc; icx, which it
+#     treats as clang; clang).  It does not know nvc, so the nvhpc images build
+#     it with the system gcc.  Its libgomp is then loaded beside libnvomp, which
+#     nvc links into every program, but not used: libnvomp exports gcc's GOMP_
+#     interface and, as xhpl's own dependency, comes first, so BLIS's threads
+#     run on nvhpc's runtime (LD_DEBUG=bindings, checked 2026-12-14).
+#   * BLIS sets each kernel's flags itself (-march=znver3 for the zen3 kernels
+#     and so on), so CFLAGS and friends are unset, as for OpenBLAS.
+#   * HPL_BLIS=0 skips it.
+#-------------------------------------------------------------------------------
+HPL_BLIS="${HPL_BLIS:-1}"
+BLIS_VERSION="${BLIS_VERSION:-6.0.0}"
+blis_status="not built (HPL_BLIS=0)"
+if [ "${HPL_BLIS}" != "0" ]; then
+    bl_src="${STAGE_DIR}/blis-${BLIS_VERSION}"
+    bl_prefix="${HPL_INSTALL_DIR}/blis"
+    bl_lflags="${omp_flag}"
+    case "${COMPILER_FAMILY}" in
+        gcc*)   bl_cc="$(command -v gcc)" ;;
+        oneapi) bl_cc="$(command -v icx)" ;;
+        aocc)   bl_cc="$(command -v clang)" ;;
+        *)      bl_cc=/usr/bin/gcc; bl_lflags="" ;;     # nvhpc: BLIS does not know nvc
+    esac
+    echo && echo "AMD BLIS ${BLIS_VERSION} (amdzen, OpenMP), CC=${bl_cc}, xhpl-blis linked with ${bl_lflags:-<no OpenMP flag>}"
+    cd ${STAGE_DIR} && rm -rf ${bl_src}
+    curl --retry 3 --retry-delay 5 -sSL \
+        "https://github.com/amd/blis/archive/refs/tags/${BLIS_VERSION}.tar.gz" | tar xz
+    start=${SECONDS}
+    if cd ${bl_src} \
+       && env -u CFLAGS -u CXXFLAGS -u LDFLAGS -u CPATH -u LIBRARY_PATH CC="${bl_cc}" \
+            ./configure --prefix=${bl_prefix} --enable-cblas --enable-threading=openmp \
+                        --enable-shared --disable-static amdzen > ${STAGE_DIR}/blis-make.log 2>&1 \
+       && env -u CFLAGS -u CXXFLAGS -u LDFLAGS -u CPATH -u LIBRARY_PATH \
+            make --no-print-directory --jobs ${MAKE_J_PROCS:-$(nproc)} >> ${STAGE_DIR}/blis-make.log 2>&1 \
+       && make --no-print-directory install >> ${STAGE_DIR}/blis-make.log 2>&1 \
+       && [ -f ${bl_prefix}/lib/libblis-mt.so ]; then
+        echo "AMD BLIS built in $(( SECONDS - start )) s"
+        hpl_link blis ${bl_prefix}/lib ${bl_prefix}/include/blis blis-mt "${bl_lflags} -Wl,-rpath,${bl_prefix}/lib" || exit 1
+        blis_status="AMD BLIS ${BLIS_VERSION} built with ${bl_cc##*/}, OpenMP runtime: $(omp_runtimes ${HPL_INSTALL_DIR}/bin/xhpl-blis)"
+    else
+        tail -n 60 ${STAGE_DIR}/blis-make.log
+        echo "AMD BLIS did NOT build with ${bl_cc}; this image gets no xhpl-blis"
+        blis_status="AMD BLIS ${BLIS_VERSION} FAILED to build with ${bl_cc##*/}"
+    fi
+    cd ${STAGE_DIR} && rm -rf ${bl_src}
+fi
+echo "AMD BLIS: ${blis_status}"
 
 #-------------------------------------------------------------------------------
 # The app contract (APP_CONTRACT.md), from beside this script.
@@ -233,9 +302,10 @@ rm -rf "${app_dst}" && mkdir -p "${app_dst}"
 cp -R "${app_src}/." "${app_dst}/"
 chmod +x "${app_dst}/prepare" "${app_dst}/launch" "${app_dst}/extract"
 sed -i -e "s/@OPENBLAS_VERSION@/${OPENBLAS_VERSION:-unknown}/g" \
-       -e "s|@OMP_BLAS_STATUS@|${omp_blas_status}|g" "${app_dst}/app.yaml"
+       -e "s|@OMP_BLAS_STATUS@|${omp_blas_status}|g" \
+       -e "s|@BLIS_STATUS@|${blis_status}|g" "${app_dst}/app.yaml"
 app_record_flags "${app_dst}/app.yaml" "${MARCH_FLAGS}" "${OPT_FLAGS}" \
-    "$([ -x "${INSTALL_ROOT}/bin/xhpl-omp" ] && echo "${omp_flag}")"
+    "$([ -x "${INSTALL_ROOT}/bin/xhpl-omp" ] || [ -x "${INSTALL_ROOT}/bin/xhpl-blis" ] && echo "${omp_flag}")"
 echo "installed app contract: ${app_dst} (march: ${MARCH_FLAGS:-compiler default})"
 
 echo && echo "installed:" && ls -l ${HPL_INSTALL_DIR}/bin/
@@ -260,17 +330,18 @@ if [ "${HPL_RUN}" != "0" ]; then
     "${app_dst}/extract" "${smoke}" | tee extract.kv
     grep -q '^valid=true$' extract.kv || { cat app.out; echo "HPL smoke run did not pass its check"; exit 1; }
 
-    # And xhpl-omp, if there is one: 2 ranks x 2 threads.
-    if [ -x "${INSTALL_ROOT}/bin/xhpl-omp" ]; then
+    # And each prototype the image has: 2 ranks x 2 threads.
+    for b in omp blis; do
+        [ -x "${INSTALL_ROOT}/bin/xhpl-${b}" ] || continue
         rm -rf ${smoke} && mkdir -p ${smoke}
-        HPL_BLAS=omp HPL_BIN_DIR=${INSTALL_ROOT}/bin HPCRUN_SCALE=smoke HPCRUN_RANKS=2 "${app_dst}/prepare" "${smoke}"
+        HPL_BLAS=${b} HPL_BIN_DIR=${INSTALL_ROOT}/bin HPCRUN_SCALE=smoke HPCRUN_RANKS=2 "${app_dst}/prepare" "${smoke}"
         cd ${smoke}
-        echo && echo "smoke run: xhpl-omp, 2 ranks x 2 threads"
-        OMP_NUM_THREADS=2 mpiexec -n 2 ${mpiexec_args} ${HPL_INSTALL_DIR}/bin/xhpl-omp > app.out 2>&1 \
-            || { cat app.out; echo "xhpl-omp smoke run failed"; exit 1; }
+        echo && echo "smoke run: xhpl-${b}, 2 ranks x 2 threads"
+        OMP_NUM_THREADS=2 mpiexec -n 2 ${mpiexec_args} ${HPL_INSTALL_DIR}/bin/xhpl-${b} > app.out 2>&1 \
+            || { cat app.out; echo "xhpl-${b} smoke run failed"; exit 1; }
         "${app_dst}/extract" "${smoke}" | tee extract.kv
-        grep -q '^valid=true$' extract.kv || { cat app.out; echo "xhpl-omp smoke run did not pass its check"; exit 1; }
-    fi
+        grep -q '^valid=true$' extract.kv || { cat app.out; echo "xhpl-${b} smoke run did not pass its check"; exit 1; }
+    done
 fi
 
 cd ${STAGE_DIR} && rm -rf ${HPL_SRC}

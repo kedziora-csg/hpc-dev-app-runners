@@ -552,6 +552,15 @@ HPL_BLAS=omp HPL_BIN_DIR="${bindir}" HPCRUN_SCALE=smoke app_prepare "${run}" >/d
     && ok "hpl: prepare accepts HPL_BLAS=omp where xhpl-omp is" \
     || bad "hpl: prepare declined HPL_BLAS=omp where xhpl-omp is"
 want "hpl: prepare records the BLAS for extract" "omp" "$(cat "${run}/hpl.blas")"
+want "hpl: HPL_BLAS=blis launches xhpl-blis" "/container/bin/xhpl-blis" "$(HPL_BLAS=blis app_argv)"
+if HPL_BLAS=blis HPL_BIN_DIR="${bindir}" HPCRUN_SCALE=smoke app_prepare "${run}" >/dev/null 2>&1; then
+    bad "hpl: prepare accepted HPL_BLAS=blis in an image without xhpl-blis"
+else
+    ok "hpl: prepare declines HPL_BLAS=blis in an image without xhpl-blis"
+fi
+printf '#!/bin/sh\n' > "${bindir}/xhpl-blis"; chmod +x "${bindir}/xhpl-blis"
+HPL_BLAS=blis HPL_BIN_DIR="${bindir}" HPCRUN_SCALE=smoke app_prepare "${run}" >/dev/null 2>&1
+want "hpl: prepare records blis for extract" "blis" "$(cat "${run}/hpl.blas")"
 if HPL_BLAS=threads HPCRUN_SCALE=smoke app_prepare "${run}" >/dev/null 2>&1; then
     bad "hpl: prepare accepted HPL_BLAS=threads"
 else

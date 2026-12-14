@@ -26,7 +26,8 @@ notes: |
   single-threaded: xhpl is one rank a core.  xhpl-omp (HPL_BLAS=omp) is the
   same HPL on an OpenMP-threaded OpenBLAS built by apps/hpl/build.sh with the
   image's own compiler, run with the placement's threads; in this image it is
-  @OMP_BLAS_STATUS@.
+  @OMP_BLAS_STATUS@.  xhpl-blis (HPL_BLAS=blis) is HPL on AMD's BLIS (AOCL-BLAS,
+  amdzen, OpenMP), built the same way: in this image @BLIS_STATUS@.
   HPL reads ./HPL.dat; prepare writes one per cell.  N fills HPL_MEM_FRACTION
   (0.8) of the job's memory, HPCRUN_MEM_PER_NODE_MB times the node count, as
   N^2 doubles; NB 192 (HPL_NB); P x Q as square as the rank count divides,

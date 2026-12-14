@@ -6,17 +6,19 @@
 # P <= Q; N the largest multiple of NB whose N^2 doubles fill HPL_MEM_FRACTION
 # (0.8) of the job's memory.  HPL_N overrides N.  See app.yaml.
 #
-# HPL_BLAS=omp runs xhpl-omp, on the OpenMP-threaded OpenBLAS (launch), with
-# the placement's threads; the default, serial, is one rank a core.  The cell
-# is declined if this image has no xhpl-omp, rather than quietly run serial.
+# HPL_BLAS=omp runs xhpl-omp, on the OpenMP-threaded OpenBLAS, and
+# HPL_BLAS=blis xhpl-blis, on AMD's BLIS (launch), with the placement's
+# threads; the default, serial, is one rank a core.  The cell is declined if
+# this image has no such xhpl, rather than quietly run on another BLAS.
 #-------------------------------------------------------------------------------
 rundir="${1:-${HPCRUN_RUNDIR:-.}}"
 blas="${HPL_BLAS:-serial}"
 case "${blas}" in
     serial) ;;
-    omp)    [ -x "${HPL_BIN_DIR:-/container/bin}/xhpl-omp" ] \
-                || { echo "hpl: HPL_BLAS=omp, but this image has no xhpl-omp (see its app.yaml)"; exit 1; } ;;
-    *)      echo "hpl: HPL_BLAS is serial or omp, not '${blas}'"; exit 1 ;;
+    omp|blis)
+            [ -x "${HPL_BIN_DIR:-/container/bin}/xhpl-${blas}" ] \
+                || { echo "hpl: HPL_BLAS=${blas}, but this image has no xhpl-${blas} (see its app.yaml)"; exit 1; } ;;
+    *)      echo "hpl: HPL_BLAS is serial, omp or blis, not '${blas}'"; exit 1 ;;
 esac
 echo "${blas}" > "${rundir}/hpl.blas"
 ranks="${HPCRUN_RANKS:-1}"
