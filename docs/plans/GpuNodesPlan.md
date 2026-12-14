@@ -1459,10 +1459,43 @@ McCalpin's own code on the CPU gives the closer comparison.
         through the plugin with GPUDirect RDMA. `NCCL_CROSS_NIC=1` opened more
         channels on 2 nodes (63-64 against 56), on the same two NICs. The
         4-node Open MPI job ran out of its 20 minutes in its last run.
+      - **Cray MPICH's GPU path for the broadcast is no faster than NCCL
+        (2026-12-14, jobs 8520129-31, mpich).** HPL-NVIDIA has no NCCL-free
+        mode. Its `TUNING` and the variables built into `xhpl` offer the
+        panel broadcast over CUDA-aware MPI (`HPL_P2P_AS_BCAST=2`), but the
+        row swaps stay on NCCL or NVSHMEM. The MPI side was set as the
+        bare-metal OSU study recommends (findings 5, 7, 9, 22):
+        - `MPICH_GPU_SUPPORT_ENABLED=1` and `MPICH_GPU_IPC_THRESHOLD=512`;
+        - GTL and XPMEM, which the launcher already preloads;
+        - GDRCopy, the site's `gdrcopy/2.5.1` `libgdrapi.so.2` through
+          `APPTAINERENV_LD_PRELOAD`.
+
+        MPICH reported its GPU support and IPC on, and XPMEM within a node.
+        Each job ran the four setups on the same nodes. TFLOP/s, median of 3,
+        all PASSED:
+
+        | broadcast | row swaps | 1 node | 2 nodes | 4 nodes |
+        |---|---|---|---|---|
+        | NCCL (control) | NCCL, plugin | **63.6** | **63.1** | **59.8** |
+        | GPU-aware MPICH + GDRCopy | NCCL, plugin | 60.9 | 60.2 | 59.6 |
+        | GPU-aware MPICH, no GDRCopy | NCCL, plugin | 60.9 | 60.2 | 59.7 |
+        | GPU-aware MPICH + GDRCopy | NCCL, TCP sockets | 60.9 | 54.3 | 20.1 |
+
+        - MPICH's broadcast is 4.3-4.6% slower on 1 and 2 nodes, where some
+          of it crosses NVLink, and level on 4, where every broadcast
+          crosses Slingshot. That matches the study, where MPICH and NCCL
+          are close at the megabyte sizes HPL broadcasts.
+        - GDRCopy changes nothing; it helps messages of hundreds of bytes.
+        - Without the plugin, MPICH doesn't rescue the TCP case: the row
+          swaps set the pace.
+        - So `nvhpl` keeps `HPL_P2P_AS_BCAST=1`. The study's MPICH settings
+          are for apps that pass GPU buffers to MPI themselves.
+        - The control gave 59.8 on 4 nodes here, against 61.0 in earlier
+          jobs: other nodes. Compare each row with its own job's control.
       - Results in `.../2026-12-nvhpl/` (`derecho-nvhpl-nodes`,
         `derecho-nvhpl-ofi`, `derecho-nvhpl-ofi-nccl2297`, `openmpi-nodes`,
         `openmpi-ofi-cxi`, `openmpi-ofi-lnx`, `nvshmem-1node`, `nersc-mpich`,
-        `nersc-openmpi`), every run and the tables in
+        `nersc-openmpi`, `mpich-gpumpi`), every run and the tables in
         `nvhpl-across-nodes.xlsx`.
 - **`hpl` (CPU nodes): netlib HPL 2.3 on the base's OpenBLAS** (CBLAS; serial, so one rank
   a core), CPU nodes only to begin with.
