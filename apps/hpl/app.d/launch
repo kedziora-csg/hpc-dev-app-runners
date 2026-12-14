@@ -1,0 +1,10 @@
+#!/bin/bash
+#-------------------------------------------------------------------------------
+# hpl/launch -- xhpl, or xhpl-omp when HPL_BLAS=omp (prepare has checked that
+# this image has it).  Both read ./HPL.dat.
+#-------------------------------------------------------------------------------
+bindir="${HPL_BIN_DIR:-/container/bin}"
+case "${HPL_BLAS:-serial}" in
+    omp) echo "${bindir}/xhpl-omp" ;;
+    *)   echo "${bindir}/xhpl" ;;
+esac

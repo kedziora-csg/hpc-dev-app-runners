@@ -26,6 +26,7 @@ awk '
         printf "gflops=%.1f\nhpl_time_s=%s\nn=%s\nnb=%s\ngrid=%sx%s\n", g, t, n, nb, p, q
         if (residual != "") printf "residual=%s\n", residual
         printf "valid=%s\n", (passed > 0 && failed == 0) ? "true" : "false"
+        if (blas != "") printf "blas=%s\n", blas
     }
-' "${out}"
+' blas="$(cat "${rundir}/hpl.blas" 2>/dev/null)" "${out}"
 exit 0

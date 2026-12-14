@@ -539,7 +539,26 @@ app_export_geometry "${run}" pureMPI 1 4 4 1
 HPCRUN_SCALE=smoke app_prepare "${run}"
 want "hpl: a smoke cell is N 3840" "3840" "$(awk 'NR == 6 { print $1 }' "${run}/HPL.dat")"
 TOPO_MEM_PER_NODE_MB="${mem_was}"
-want "hpl: no launch hook, so the binary, which reads ./HPL.dat" "/container/bin/xhpl" "$(app_argv)"
+want "hpl: launch runs xhpl, which reads ./HPL.dat" "/container/bin/xhpl" "$(app_argv)"
+want "hpl: HPL_BLAS=omp launches xhpl-omp" "/container/bin/xhpl-omp" "$(HPL_BLAS=omp app_argv)"
+bindir="${TMP}/hpl-bin"; mkdir -p "${bindir}"
+if HPL_BLAS=omp HPL_BIN_DIR="${bindir}" HPCRUN_SCALE=smoke app_prepare "${run}" >/dev/null 2>&1; then
+    bad "hpl: prepare accepted HPL_BLAS=omp in an image without xhpl-omp"
+else
+    ok "hpl: prepare declines HPL_BLAS=omp in an image without xhpl-omp"
+fi
+printf '#!/bin/sh\n' > "${bindir}/xhpl-omp"; chmod +x "${bindir}/xhpl-omp"
+HPL_BLAS=omp HPL_BIN_DIR="${bindir}" HPCRUN_SCALE=smoke app_prepare "${run}" >/dev/null 2>&1 \
+    && ok "hpl: prepare accepts HPL_BLAS=omp where xhpl-omp is" \
+    || bad "hpl: prepare declined HPL_BLAS=omp where xhpl-omp is"
+want "hpl: prepare records the BLAS for extract" "omp" "$(cat "${run}/hpl.blas")"
+if HPL_BLAS=threads HPCRUN_SCALE=smoke app_prepare "${run}" >/dev/null 2>&1; then
+    bad "hpl: prepare accepted HPL_BLAS=threads"
+else
+    ok "hpl: prepare declines an HPL_BLAS it does not know"
+fi
+HPCRUN_SCALE=smoke app_prepare "${run}" >/dev/null 2>&1
+want "hpl: serial by default" "serial" "$(cat "${run}/hpl.blas")"
 
 # extract against a real run: netlib HPL 2.3 on the base's OpenBLAS, gcc14 +
 # mpich, 4 ranks on derecho3, the build's smoke run, 2026-12-14.
@@ -573,6 +592,7 @@ has "hpl: extract reports the problem size"    "${TMP}/hpl.kv" "n=3840"
 has "hpl: extract reports the grid"            "${TMP}/hpl.kv" "grid=2x2"
 has "hpl: extract reports the residual"        "${TMP}/hpl.kv" "residual=2.42359542e-03"
 has "hpl: a PASSED check is valid=true"        "${TMP}/hpl.kv" "valid=true"
+has "hpl: extract says which BLAS ran"         "${TMP}/hpl.kv" "blas=serial"
 
 # What icx made of HPL_dlamch at -O2 (apps/hpl/build.sh, CCNOOPT): eps 0.
 sed -i.bak 's/=   2.42359542e-03 ...... PASSED/=              inf ...... FAILED/' "${run}/app.out"
