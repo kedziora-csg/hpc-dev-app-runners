@@ -1440,9 +1440,30 @@ McCalpin's own code on the CPU gives the closer comparison.
       - **NVSHMEM is Open MPI's lead on one node:** 64.6 with it, 61.1
         without. With it off, Open MPI trails mpich by 4-5% at every node
         count.
+      - **Settings reported to work well at NERSC add nothing (2026-12-14,
+        jobs 8519234-37).** The set: `FI_CXI_RDZV_GET_MIN=0`,
+        `FI_CXI_SAFE_DEVMEM_COPY_THRESHOLD=16777216`,
+        `FI_CXI_DISABLE_HOST_REGISTER=1`, `NCCL_CROSS_NIC=1`,
+        `NCCL_SOCKET_IFNAME=hsn`, `NCCL_NET_GDR_LEVEL=PHB` and
+        `FI_MR_CACHE_MONITOR` unset. `NCCL_NET` was `Libfabric`; NERSC's is
+        "AWS Libfabric", an older plugin's name. Open MPI kept the lnx settings.
+
+        | TFLOP/s, median of 3 | mpich 2 | mpich 4 | openmpi 2 | openmpi 4 |
+        |---|---|---|---|---|
+        | the plugin setup above | 63.9 | 61.0 | 61.1 | 57.5 |
+        | the NERSC set | 63.6 | 60.5 | 61.0 | 56.8 |
+        | the plugin setup + the two `FI_CXI_*` only | 63.6 | 60.5 | 61.0 | 56.9 (2 runs) |
+
+        The two new rows agree within 0.2%. Both are 0.2-1.2% under the
+        first, probably other nodes rather than the settings. Every run went
+        through the plugin with GPUDirect RDMA. `NCCL_CROSS_NIC=1` opened more
+        channels on 2 nodes (63-64 against 56), on the same two NICs. The
+        4-node Open MPI job ran out of its 20 minutes in its last run.
       - Results in `.../2026-12-nvhpl/` (`derecho-nvhpl-nodes`,
         `derecho-nvhpl-ofi`, `derecho-nvhpl-ofi-nccl2297`, `openmpi-nodes`,
-        `openmpi-ofi-cxi`, `openmpi-ofi-lnx`, `nvshmem-1node`).
+        `openmpi-ofi-cxi`, `openmpi-ofi-lnx`, `nvshmem-1node`, `nersc-mpich`,
+        `nersc-openmpi`), every run and the tables in
+        `nvhpl-across-nodes.xlsx`.
 - **`hpl` (CPU nodes): netlib HPL 2.3 on the base's OpenBLAS** (CBLAS; serial, so one rank
   a core), CPU nodes only to begin with.
   - `prepare` writes `HPL.dat`: N from `HPCRUN_MEM_PER_NODE_MB` and the node
