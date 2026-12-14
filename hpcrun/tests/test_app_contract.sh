@@ -426,8 +426,8 @@ echo
 app_resolve nvhpl "${LAUNCH}" "${TMP}/nvhpl" >/dev/null 2>&1
 run="${TMP}/nvhpl/run"; mkdir -p "${run}"
 app_export_geometry "${run}" gpus 1 4 4 16
-gpr_was="${HPCRUN_GPUS_PER_RANK:-}" gmem_was="${HPCRUN_GPU_MEM_MB:-}"
-export HPCRUN_GPUS_PER_RANK=1 HPCRUN_GPU_MEM_MB=40960
+gpr_was="${HPCRUN_GPUS_PER_RANK:-}" gmem_was="${HPCRUN_GPU_MEM_MB:-}" gpn_was="${HPCRUN_GPUS_PER_NODE:-}"
+export HPCRUN_GPUS_PER_RANK=1 HPCRUN_GPU_MEM_MB=40960 HPCRUN_GPUS_PER_NODE=4
 HPCRUN_SCALE=node app_prepare "${run}" && ok "nvhpl: prepare accepts one GPU a rank" \
                                        || bad "nvhpl: prepare declined one GPU a rank"
 want "nvhpl: N fits four 40 GB GPUs less 12 GiB each, a multiple of NB" "121856" \
@@ -436,11 +436,11 @@ want "nvhpl: NB 1024" "1024" "$(awk 'NR == 8 { print $1 }' "${run}/HPL.dat")"
 want "nvhpl: four ranks are 2 x 2" "2 2" "$(awk 'NR == 11 { p = $1 } NR == 12 { print p, $1 }' "${run}/HPL.dat")"
 want "nvhpl: HPL.dat is HPL's 31 lines" "31" "$(wc -l < "${run}/HPL.dat")"
 app_export_geometry "${run}" gpus 2 8 4 16
-export HPCRUN_GPUS_PER_RANK=1 HPCRUN_GPU_MEM_MB=40960
+export HPCRUN_GPUS_PER_RANK=1 HPCRUN_GPU_MEM_MB=40960 HPCRUN_GPUS_PER_NODE=4
 HPCRUN_SCALE=node app_prepare "${run}"
 want "nvhpl: eight ranks are 2 x 4, P <= Q" "2 4" "$(awk 'NR == 11 { p = $1 } NR == 12 { print p, $1 }' "${run}/HPL.dat")"
 app_export_geometry "${run}" gpus 1 4 4 16
-export HPCRUN_GPUS_PER_RANK=1 HPCRUN_GPU_MEM_MB=40960
+export HPCRUN_GPUS_PER_RANK=1 HPCRUN_GPU_MEM_MB=40960 HPCRUN_GPUS_PER_NODE=4
 HPCRUN_SCALE=smoke app_prepare "${run}"
 want "nvhpl: a smoke cell is N 20480" "20480" "$(awk 'NR == 6 { print $1 }' "${run}/HPL.dat")"
 export HPCRUN_GPUS_PER_RANK=4
@@ -449,7 +449,25 @@ if HPCRUN_SCALE=node app_prepare "${run}"; then
 else
     ok "nvhpl: prepare declines a rank that does not see exactly one GPU"
 fi
-export HPCRUN_GPUS_PER_RANK="${gpr_was}" HPCRUN_GPU_MEM_MB="${gmem_was}"
+app_export_geometry "${run}" gpus 1 8 8 8
+export HPCRUN_GPUS_PER_RANK=1 HPCRUN_GPU_MEM_MB=40960 HPCRUN_GPUS_PER_NODE=4
+if HPCRUN_SCALE=node app_prepare "${run}"; then
+    bad "nvhpl: prepare accepted eight ranks on a node's four GPUs"
+else
+    ok "nvhpl: prepare declines more ranks a node than GPUs"
+fi
+app_export_geometry "${run}" gpus 1 4 4 16
+export HPCRUN_GPUS_PER_RANK=1 HPCRUN_GPU_MEM_MB=40960 HPCRUN_GPUS_PER_NODE=4
+chmod a-w "${run}/HPL.dat"
+if [ -w "${run}/HPL.dat" ]; then
+    ok "nvhpl: (running as root; the unwritable-HPL.dat check is skipped)"
+elif HPCRUN_SCALE=smoke app_prepare "${run}" >/dev/null 2>&1; then
+    bad "nvhpl: prepare succeeded without writing HPL.dat"
+else
+    ok "nvhpl: prepare declines when HPL.dat cannot be written"
+fi
+chmod u+w "${run}/HPL.dat"
+export HPCRUN_GPUS_PER_RANK="${gpr_was}" HPCRUN_GPU_MEM_MB="${gmem_was}" HPCRUN_GPUS_PER_NODE="${gpn_was}"
 want "nvhpl: launch runs xhpl through its wrapper, on the cell's HPL.dat" \
      "${APPD}/nvhpl/run_xhpl /opt/nvidia-hpc-benchmarks/hpl-linux-x86_64/xhpl ${run}/HPL.dat" \
      "$(app_argv)"

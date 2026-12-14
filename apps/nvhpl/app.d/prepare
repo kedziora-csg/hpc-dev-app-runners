@@ -12,6 +12,13 @@ if [ "${gpus}" != 1 ]; then
     echo "nvhpl: each rank needs exactly one GPU, and sees ${gpus}"
     exit 1
 fi
+# One GPU a rank is not a GPU of its own: gpu_bind.sh gives every rank on a NUMA
+# domain that domain's GPU, and N below assumes one GPU's memory a rank.
+rpn="${HPCRUN_RANKS_PER_NODE:-1}" gpn="${HPCRUN_GPUS_PER_NODE:-0}"
+if ! [ "${rpn}" -le "${gpn}" ] 2>/dev/null; then
+    echo "nvhpl: ${rpn} ranks a node share ${gpn} GPUs; HPL-NVIDIA needs a GPU a rank"
+    exit 1
+fi
 ranks="${HPCRUN_RANKS:-1}"
 nb=1024
 
@@ -38,7 +45,7 @@ else
 fi
 echo "nvhpl: N ${n}, NB ${nb}, P x Q ${p} x ${q}"
 
-cat > "${rundir}/HPL.dat" <<DAT
+if ! cat > "${rundir}/HPL.dat" <<DAT
 HPLinpack benchmark input file
 Innovative Computing Laboratory, University of Tennessee
 HPL.out      output file name (if any)
@@ -71,4 +78,8 @@ ${q}            Qs
 0            Equilibration (0=no,1=yes)
 8            memory alignment in double (> 0)
 DAT
+then
+    echo "nvhpl: cannot write ${rundir}/HPL.dat"
+    exit 1
+fi
 exit 0
