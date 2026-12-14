@@ -1599,14 +1599,51 @@ McCalpin's own code on the CPU gives the closer comparison.
           N 140000 to 220000. At a like N (their 3.92 at 140000), the gap is
           about 11%. Their 7773X has a lower base clock (2.2 GHz against 2.45)
           but 3x the L3, and they ran AOCL's BLIS, not OpenBLAS. HPC Systems
-          ran netlib HPL 2.3 too, so the BLAS and the cache are the likely
-          remainder. Neither was measured here.
+          ran netlib HPL 2.3 too, so the BLAS and the cache were the likely
+          remainder; BLIS was tried next, and is not it (below).
         - **For the factory:** building a threaded OpenBLAS with each image's
           compiler is feasible, and the design this prototype argues for; for
           HPL alone it is worth 1-3%. It belongs in the factory if an OpenMP
           app that calls BLAS needs it, not for HPL.
-      - Results in `.../2026-12-hpl/` (`hpl-sweep`, `hpl-ompblas`), and on
-        the `hpl tuning (CPU node)` sheet of
+      - **AMD's BLIS** (AOCL-BLAS 6.0.0, the latest, 2026-11-11), the BLAS of
+        the published Zen runs. `build.sh` builds it (`amdzen`: kernels for
+        every Zen, picked from CPUID at load; OpenMP; CBLAS) and links
+        `xhpl-blis`; `HPL_BLAS=blis` runs it.
+        - BLIS's configure knows gcc and icx (as clang) but not nvc, so the
+          nvhpc images build it with the system gcc 14. Its libgomp is then
+          loaded beside the libnvomp that nvc links into every program, but
+          not used: libnvomp exports gcc's `GOMP_` interface and comes first,
+          so every OpenMP call of BLIS's binds to it (`LD_DEBUG=bindings`).
+        - Builds in about 45 s; it picks its `zen3` kernels on Milan
+          (`BLIS_ARCH_DEBUG=1`).
+        - `hpl-blis`, jobs 8529452-64, the same cells as `hpl-ompblas`. Median
+          of 2, TFLOP/s, all PASSED:
+
+          | compiler | 128 x 1 | 32 x 4 | 16 x 8 | 8 x 16 |
+          |---|---|---|---|---|
+          | gcc14 | 2.449 | 2.964 | 3.390 | 3.370 |
+          | oneapi | 2.442 | 2.944 | 3.375 | **3.475** |
+          | nvhpc | 2.455 | 1.10 (1 run) | killed | killed |
+
+        - **BLIS is no faster.** Its best, 3.475 (oneapi, 8 x 16), is level
+          with the serial OpenBLAS (3.43) and below OpenBLAS with OpenMP at
+          32 x 4 (3.53).
+        - **Its shape is the reverse of OpenBLAS's.** One rank a core loses
+          29% (2.45), and it does best with 8 or 16 threads a rank, the one
+          rank per L3 or per NUMA domain AMD's guides recommend for BLIS.
+          On one core alone the two libraries are level (49 GFLOP/s each,
+          N 8000, one rank, on a login node), so the loss at 128 x 1 is in
+          128 copies side by side, presumably in the shared L3. Not measured.
+        - **nvhpc's runtime and BLIS's threads do not mix.** 32 x 4's first
+          run took 2373 s against 800-1100; its second, and the first runs of
+          16 x 8 and 8 x 16, did not finish within the 1-hour walltime.
+          Not pursued: the threads are libnvomp's, and the answer is clear.
+        - **So the remaining gap is not the BLAS either**, at least not
+          OpenBLAS against BLIS on these nodes. What is left is N, which the
+          node's memory bounds, and the 7773X's cache and clock, neither of
+          which a container changes.
+      - Results in `.../2026-12-hpl/` (`hpl-sweep`, `hpl-ompblas`, `hpl-blis`),
+        and on the `hpl tuning (CPU node)` sheet of
         `2026-12-nvhpl/nvhpl-across-nodes.xlsx`.
 
 ### Step 5 -- builds and acceptance
