@@ -1,0 +1,51 @@
+# netlib HPL 2.3 on one CPU node, by BLAS and by ranks x threads.  Two
+# OpenMP-threaded libraries, each built into its own xhpl by apps/hpl/build.sh:
+#   omp   xhpl-omp:  OpenBLAS with OpenMP, built with each image's own compiler
+#   blis  xhpl-blis: AMD's BLIS (AOCL-BLAS 6.0.0, amdzen, OpenMP)
+# Both variants run in one job, so the two libraries are compared on the same
+# node.  The control is derecho-hpl: xhpl on the base's serial OpenBLAS,
+# 128 x 1, which stays a separate experiment because serial BLAS crossed with
+# the threaded placements would leave cores idle.  Open MPI images only, the
+# faster MPI there for every compiler.  The 128 x 1 cells measure what a
+# threaded library costs one thread.
+#
+#     ../validate derecho-hpl-blas
+#     ../submit   derecho-hpl-blas --account <PROJECT>
+#
+# A run is 10-15 minutes (N fills 0.8 of the node's memory); a job runs both
+# variants twice.  Replaces the hpl-ompblas and hpl-blis runs of 2026-12-14,
+# which ran the libraries as separate experiments.
+schema: 2
+cluster: derecho
+
+defaults:
+  nodes: 1
+  walltime: "02:00:00"
+  repeats: 2
+  scale: node
+
+images:
+  list:
+    - leap-gcc14-openmpi-hpl-znver3.sif
+    - leap-oneapi-openmpi-hpl-znver3.sif
+    - leap-nvhpc-openmpi-hpl-znver3.sif
+
+apps:
+  - name: hpl
+
+placements:
+  - {name: 128x1, ranks_per_node: 128, threads: 1}
+  - {name: 32x4,  ranks_per_node: 32,  threads: 4}
+  - {name: 16x8,  ranks_per_node: 16,  threads: 8}
+  - {name: 8x16,  ranks_per_node: 8,   threads: 16}
+
+omp_variants:
+  - {name: percore, OMP_PROC_BIND: close, OMP_PLACES: cores}
+
+variants:
+  - {name: omp,  env: {HPL_BLAS: omp}}
+  - {name: blis, env: {HPL_BLAS: blis}}
+
+sweep:
+  matrix:  [images, apps, placements, omp_variants, variants]
+  per_job: [omp_variants, variants]
