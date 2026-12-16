@@ -130,6 +130,8 @@ static void describe_blas(void)
         printf("BLAS: blis\n");
         printf("Core: %s\n", arch_id && arch_str ? arch_str(arch_id()) : "unknown");
         printf("BLIS version: %s\n", version ? version() : "unknown");
+    } else if (strstr(file, "libsci")) {
+        printf("BLAS: libsci\n");      /* HPE Cray LibSci: no version call */
     } else {
         printf("BLAS: unknown\n");
     }

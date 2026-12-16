@@ -8,9 +8,15 @@
 #     power), and no change inside the image closes it.
 # dgemm_clock_ghz is the clock the cores held, from their own cycle counters.
 #
-# Two libraries, as variants run in the same job on the same node: the
-# image's OpenBLAS (DYNAMIC_ARCH) and AMD's BLIS (AOCL-BLAS 6.0.0, amdzen),
-# both single-threaded and built with the system gcc (apps/blas/build.sh).
+# Four libraries, as variants run in the same job on the same node, all
+# single-threaded:
+#   openblas  the image's OpenBLAS (DYNAMIC_ARCH, system gcc; apps/blas/build.sh)
+#   blis      AMD's BLIS (AOCL-BLAS 6.0.0, amdzen), built the same way
+#   libsci    HPE Cray LibSci 25.03.0 from the host, the vendor's BLAS for
+#             this machine -- the host_libraries: entry in sites/ncar/derecho.yaml
+#   mkl       oneMKL 2025.2 from the host, likewise
+# LibSci and MKL are preloaded in place of the probe's own library; blas_lib
+# in each row names the library that answered.
 #
 #     ../validate derecho-dgemm
 #     ../submit   derecho-dgemm --account <PROJECT>
@@ -24,7 +30,7 @@ cluster: derecho
 
 defaults:
   nodes: 1
-  walltime: "00:45:00"
+  walltime: "01:15:00"
   repeats: 2
   scale: node
 
@@ -44,7 +50,9 @@ omp_variants:
 variants:
   - {name: openblas, env: {BLAS_LIB: openblas}}
   - {name: blis,     env: {BLAS_LIB: blis}}
+  - {name: libsci,   host_library: libsci}
+  - {name: mkl,      host_library: mkl}
 
 sweep:
   matrix:  [images, apps, placements, omp_variants, variants]
-  per_job: [placements, omp_variants, variants]   # both libraries on ONE node
+  per_job: [placements, omp_variants, variants]   # every library on ONE node

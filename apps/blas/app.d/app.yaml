@@ -44,6 +44,8 @@ notes: |
   BLAS_LIB=blis runs blas_probe-blis, the same probe linked against AMD's
   BLIS (AOCL-BLAS, amdzen, single-threaded, system gcc); `core` is then the
   sub-configuration BLIS picked.  In this image: @BLIS_STATUS@.
+  HPE Cray LibSci from the host answers the calls the way MKL does, preloaded;
+  blas_lib then names libsci_gnu.
 
   OPENBLAS_CORETYPE forces a kernel set -- Haswell or Zen for AVX2,
   SkylakeX or Cooperlake for AVX-512.  Unset, OpenBLAS picks from CPUID.

@@ -228,6 +228,9 @@ host_libraries:
     preload: [/glade/u/apps/derecho/25.10/spack/opt/spack/intel-oneapi-mkl/2025.2.0/intel-oneapi-compilers/2025.2.1/fj2q/mkl/2025.2/lib/libmkl_rt.so.2]
     env:
       MKL_THREADING_LAYER: SEQUENTIAL
+  libsci:
+    description: "HPE Cray LibSci 25.03.0 (Derecho's cray-libsci/25.03.0 module), GNU 12.3 build, single-threaded"
+    preload: [/opt/cray/pe/libsci/25.03.0/GNU/12.3/x86_64/lib/libsci_gnu.so.6]
 
 # Software the site installs and a container borrows, by name (GpuNodesPlan.md,
 # D8).  NVIDIA's license forbids redistribution, so its binaries enter no image:
