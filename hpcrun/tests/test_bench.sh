@@ -700,6 +700,19 @@ want "the job binds a rank to its span, and runs its threads" \
            "$(sed -n "s/^HPCRUN_CELL_0_THREADS='*\([0-9]*\)'*/\1/p" "${f}")" \
            "$(sed -n "s/^HPCRUN_CELL_0_CORES_PER_RANK='*\([0-9]*\)'*/\1/p" "${f}")"
        grep -o 'ncpus=[0-9]*' "$(dirname "${f}")/job.pbs" | head -1)"
+# idle_cores_per_node: cores left idle on purpose, held to the busy cores and
+# spread by the runner.  Derecho: 2 sockets of 64.
+idle_case="$(printf '%s\n' "${base}" | sed 's/ranks_per_node: 128, threads: 1}/ranks_per_node: 112, threads: 1, idle_cores_per_node: 16}/')"
+case_exit "112 ranks with 16 cores idle is legal (0)" 0 "${idle_case}"
+case_exit "...but not 112 ranks with 8 idle (4)"  4 "$(printf '%s\n' "${idle_case}" | sed 's/idle_cores_per_node: 16/idle_cores_per_node: 8/')"
+case_exit "...nor ranks that would cross sockets (4)" 4 "$(printf '%s\n' "${idle_case}" | sed 's/ranks_per_node: 112, threads: 1, idle_cores_per_node: 16/ranks_per_node: 15, threads: 8, idle_cores_per_node: 8/')"
+case_exit "...nor on a shared node (4)"           4 "$(printf '%s\n' "${idle_case}" | sed 's/defaults: {nodes: 1}/defaults: {nodes: 1, exclusive: false}/')"
+case_exit "56 ranks of 2 cores with 16 idle is legal (0)" 0 "$(printf '%s\n' "${idle_case}" | sed 's/ranks_per_node: 112, threads: 1/ranks_per_node: 56, threads: 2/')"
+printf '%s\n' "${idle_case}" > "${TMP}/case.yaml"
+want "the job tells the runner how many cores to leave idle" "IDLE_CORES=16" \
+    "$(./submit "${TMP}/case.yaml" --dry-run --account X --results-dir "${TMP}/idle" >/dev/null 2>&1
+       f="$(ls "${TMP}"/idle/*/job.env | head -1)"
+       printf 'IDLE_CORES=%s' "$(sed -n "s/^HPCRUN_CELL_0_IDLE_CORES='*\([0-9]*\)'*/\1/p" "${f}")")"
 case_exit "a missing .sif is image-missing (5)"   5 "$(printf '%s\n' "${base}" | sed 's/leap-oneapi-mpich-hpcg-znver3.sif/nosuch.sif/')"
 ./validate no-such-experiment >/dev/null 2>&1
 want "an unknown experiment name is config-invalid (3)" 3 "$?"

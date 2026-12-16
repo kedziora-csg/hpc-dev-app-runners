@@ -126,12 +126,14 @@ def describe(exp, jobs, pre):
     print("  %-34s %-6s %-9s %s" % ("JOB", "NODES", "APP", "CELLS"))
     print("  %-34s %-6s %-9s %s" % ("-" * 34, "-" * 6, "-" * 9, "-" * 34))
     for job in jobs:
-        cells = ", ".join("%s(%dx%d%s)" % (c.name, c.placement["ranks_per_node"],
-                                           c.placement["threads"],
-                                           " on %d" % c.placement["cores_per_rank"]
-                                           if c.placement.get("cores_per_rank",
-                                                              c.placement["threads"])
-                                           != c.placement["threads"] else "")
+        cells = ", ".join("%s(%dx%d%s%s)" % (c.name, c.placement["ranks_per_node"],
+                                             c.placement["threads"],
+                                             " on %d" % c.placement["cores_per_rank"]
+                                             if c.placement.get("cores_per_rank",
+                                                                c.placement["threads"])
+                                             != c.placement["threads"] else "",
+                                             ", %d idle" % c.placement["idle_cores_per_node"]
+                                             if c.placement.get("idle_cores_per_node") else "")
                           for c in job.cells)
         print("  %-34s %-6d %-9s %s"
               % (job.key, job.nodes, job.app.get("label") or job.app["name"], cells))
@@ -171,6 +173,8 @@ def as_json(exp, jobs, pre):
                              "threads": c.placement["threads"],
                              "cores_per_rank": c.placement.get(
                                  "cores_per_rank", c.placement["threads"]),
+                             "idle_cores_per_node": c.placement.get(
+                                 "idle_cores_per_node", 0),
                              "omp": c.omp["name"]} for c in j.cells]}
                  for j in jobs],
         "images": [{"subject": r.subject, "state": r.state, "detail": r.detail}

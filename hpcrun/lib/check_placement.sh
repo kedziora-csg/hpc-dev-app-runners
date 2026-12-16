@@ -183,6 +183,7 @@ placement_facts () {
 
         # Threads per PHYSICAL core -- the oversubscription signal.
         occ[host "|" core]++
+        csock[host "|" core] = sock
 
         rthr[rank]++
         rcore[rank "|" core] = 1; rl3[rank "|" l3] = 1
@@ -227,6 +228,21 @@ placement_facts () {
         for (k in nnuma) if (nnuma[k] > max_numa) max_numa = nnuma[k]
         for (k in nsock) if (nsock[k] > max_sock) max_sock = nsock[k]
         for (k in occ)   if (occ[k] > worst_occ)  worst_occ = occ[k]
+
+        # Busy cores per socket, node by node: a node that leaves cores idle
+        # should leave each socket the same share, within one.  The socket
+        # count comes from the probe, so a socket with no busy core counts.
+        nsockets = (cores_per_socket > 0) ? int(cores_per_node / cores_per_socket) : 1
+        for (k in csock) { split(k, a, "|"); sbusy[a[1] "|" csock[k]]++ }
+        for (h in hosts) {
+            hi = -1; lo = -1
+            for (s = 0; s < nsockets; s++) {
+                v = sbusy[h "|" s] + 0
+                if (hi < 0 || v > hi) hi = v
+                if (lo < 0 || v < lo) lo = v
+            }
+            if (hi - lo > sock_gap) { sock_gap = hi - lo; sock_hi = hi; sock_lo = lo }
+        }
 
         threads_per_node = rows / nnodes
 
@@ -277,6 +293,9 @@ placement_facts () {
         printf "min_sock=%d\n",         min_sock
         printf "span_core=%d\n",        span_core
         printf "spread_short=%d\n",     spread_short + 0
+        printf "sock_gap=%d\n",         sock_gap + 0
+        printf "sock_busy_hi=%d\n",     sock_hi + 0
+        printf "sock_busy_lo=%d\n",     sock_lo + 0
         printf "spread_need=%d\n",      spread_need + 0
         printf "strays=%d\n",           strays + 0
         printf "single=%d\n",           single + 0

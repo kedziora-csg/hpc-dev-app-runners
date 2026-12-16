@@ -9,3 +9,6 @@
 l3_straddle
 numa_straddle
 socket_straddle
+# The shift drops the rows past core 127 rather than wrapping them, so the
+# second socket keeps 60 busy cores to the first's 64.
+idle_unbalanced

@@ -78,4 +78,13 @@ placement_rules () {
     rule spread_short      fail  '(( spread_short > 0 ))' \
         '%d rank(s) spread over %d cores reach fewer than %d L3 group(s)' \
         spread_short span_core spread_need
+    # A node that leaves cores idle should leave every socket the same share,
+    # within one: packed from core 0, 112 ranks fill one socket and three
+    # quarters of the other, whose busy cores then see a different clock,
+    # cache and bandwidth.  idle_cores_per_node spreads them (idle_cores.sh).
+    # Not when cores are oversubscribed: threads piled onto a few cores leave
+    # the rest idle, and oversubscription already says so.
+    rule idle_unbalanced   warn  '(( sock_gap > 1 && oversub_cores == 0 ))' \
+        'idle cores fall unevenly on the sockets: %d busy cores on one, %d on another' \
+        sock_busy_hi sock_busy_lo
 }

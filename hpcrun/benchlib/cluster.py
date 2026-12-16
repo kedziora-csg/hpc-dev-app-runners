@@ -37,7 +37,7 @@ from . import BenchError, EXIT_ERROR
 EXPORTED = ("HPCRUN_SITE", "HPCRUN_CLUSTER", "HPCRUN_ROOT", "HPCRUN_IMAGE_DIR",
             "HPCRUN_RESULTS_ROOT", "HPCRUN_SCRATCH",
             "HPCRUN_SCHEDULER", "HPCRUN_SUBMIT", "HPCRUN_QUEUE",
-            "HPCRUN_WALLTIME_MAX", "HPCRUN_CORES_PER_NODE", "HPCRUN_SMT",
+            "HPCRUN_WALLTIME_MAX", "HPCRUN_CORES_PER_NODE", "HPCRUN_SMT", "HPCRUN_SOCKETS",
             "HPCRUN_TARGET_ARCH", "HPCRUN_TOPOLOGY_MODE", "HPCRUN_NODE_SELECT",
             "HPCRUN_PLACE", "HPCRUN_NCPUS",
             "HPCRUN_GPUS_PER_NODE", "HPCRUN_GPU_VENDOR", "HPCRUN_GPU_MODEL",
@@ -90,6 +90,9 @@ class Cluster(object):
 
         self.cores_per_node = _int(values.get("HPCRUN_CORES_PER_NODE"))
         self.smt = _int(values.get("HPCRUN_SMT"))
+        # Sockets a node, for spreading a placement's idle cores over them;
+        # one where the description states none.
+        self.sockets = _int(values.get("HPCRUN_SOCKETS")) or 1
         # What the scheduler hands out per node; the hardware count where the
         # description states no difference.
         self.ncpus = _int(values.get("HPCRUN_NCPUS")) or self.cores_per_node

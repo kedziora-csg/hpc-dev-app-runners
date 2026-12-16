@@ -182,8 +182,9 @@ mkdir -p "${RESULTS_DIR}" \
 #                               sub-second clock and the HPCRUN_VERBOSE helpers
 #   app_contract.sh             app.yaml + the prepare/launch/extract hooks
 #   gpu_bind.sh                 gpu_bind_summary: what GPU each rank got
+#   idle_cores.sh               idle_core_sets: a placement's idle cores, spread
 #-------------------------------------------------------------------------------
-for lib in make_apptainer_launcher.sh check_placement.sh check_arch.sh results.sh app_contract.sh gpu_bind.sh; do
+for lib in make_apptainer_launcher.sh check_placement.sh check_arch.sh results.sh app_contract.sh gpu_bind.sh idle_cores.sh; do
     . "${HPCRUN_ROOT}/lib/${lib}" \
         || { echo "cannot source ${HPCRUN_ROOT}/lib/${lib}" >&2; exit 1; }
 done
@@ -297,7 +298,7 @@ fi
 # 8x16; on any other node it is the same three ideas, correctly sized.
 #-------------------------------------------------------------------------------
 cell_name=() cell_ppn=() cell_threads=() cell_span=() cell_omp=() cell_bind=() cell_places=()
-cell_variant=() cell_hostlib=()
+cell_variant=() cell_hostlib=() cell_idle=()
 
 if [ "${HPCRUN_CELL_COUNT:-0}" -gt 0 ] 2>/dev/null; then
     i=0
@@ -308,6 +309,9 @@ if [ "${HPCRUN_CELL_COUNT:-0}" -gt 0 ] 2>/dev/null; then
         # The cores a rank is bound to; its threads unless the placement
         # spreads fewer threads over more cores.  Older job.env files lack it.
         eval "cell_span+=(\"\${HPCRUN_CELL_${i}_CORES_PER_RANK:-\${HPCRUN_CELL_${i}_THREADS}}\")"
+        # Cores the placement leaves idle a node, spread by the runner
+        # (lib/idle_cores.sh); 0 in older job.env files and full placements.
+        eval "cell_idle+=(\"\${HPCRUN_CELL_${i}_IDLE_CORES:-0}\")"
         eval "cell_omp+=(\"\${HPCRUN_CELL_${i}_OMP:-}\")"
         eval "cell_bind+=(\"\${HPCRUN_CELL_${i}_OMP_PROC_BIND:-}\")"
         eval "cell_places+=(\"\${HPCRUN_CELL_${i}_OMP_PLACES:-}\")"
@@ -496,6 +500,10 @@ record_common () {
     result_set  placement.ranks_per_node "$2"
     result_set  placement.threads        "$3"
     result_set  placement.cores_per_rank "${span:-$3}"
+    if [ "${idle:-0}" -gt 0 ]; then
+        result_set  placement.idle_cores_per_node "${idle}"
+        result_str  placement.idle_cores          "${idle_list}"
+    fi
     result_str  placement.omp_variant    "$4"
     # The variant and exactly what it set, so a row says what it ran under
     # without anyone reading the experiment file.  Not for the implicit one an
@@ -571,6 +579,7 @@ while [ "${idx}" -lt "${#cell_name[@]}" ]; do
     ppn="${cell_ppn[$idx]}"
     nthreads="${cell_threads[$idx]}"
     span="${cell_span[$idx]}"
+    idle="${cell_idle[$idx]:-0}"
     omp_name="${cell_omp[$idx]}"
     omp_bind="${cell_bind[$idx]}"
     omp_places="${cell_places[$idx]}"
@@ -586,7 +595,7 @@ while [ "${idx}" -lt "${#cell_name[@]}" ]; do
     if [ -n "${omp_places}" ]; then export OMP_PLACES="${omp_places}";  else unset OMP_PLACES;  fi
 
     echo
-    echo "=== ${name}: ${ppn} ranks/node x ${nthreads} threads$([ "${span}" != "${nthreads}" ] && echo " on ${span} cores") (${nranks} ranks)${omp_name:+, omp=${omp_name}}${variant_name:+, variant=${variant_name}} ==="
+    echo "=== ${name}: ${ppn} ranks/node x ${nthreads} threads$([ "${span}" != "${nthreads}" ] && echo " on ${span} cores")$([ "${idle}" -gt 0 ] && echo ", ${idle} cores idle") (${nranks} ranks)${omp_name:+, omp=${omp_name}}${variant_name:+, variant=${variant_name}} ==="
     [ -n "${variant_hostlib}" ] && echo "    host library: ${variant_hostlib}"
     [ "${#variant_env[@]}" -gt 0 ] && echo "    env: ${variant_env[*]}"
 
@@ -599,7 +608,30 @@ while [ "${idx}" -lt "${#cell_name[@]}" ]; do
     #---------------------------------------------------------------------------
     product=$(( ppn * span ))
     legal_smt=$(( TOPO_CORES_PER_NODE * TOPO_SMT ))
-    if [ "${product}" -ne "${TOPO_CORES_PER_NODE}" ] && \
+    # A placement with idle cores is held to the busy cores, and the runner
+    # chooses which cores those are, spread over sockets and L3 groups.
+    unset HPCRUN_CPU_SETS
+    idle_list=""
+    if [ "${idle}" -gt 0 ]; then
+        busy=$(( TOPO_CORES_PER_NODE - idle ))
+        why=""
+        if [ "${product}" -ne "${busy}" ]; then
+            why="ranks x cores a rank = ${product}, not the ${busy} busy cores of ${TOPO_CORES_PER_NODE} with ${idle} idle"
+        elif ! layout="$(idle_core_sets "${idle}" "${span}" 2>&1)"; then
+            why="${layout#idle cores: }"
+        fi
+        if [ -n "${why}" ]; then
+            echo "    skipped: ${why}"
+            record_common "${name}" "${ppn}" "${nthreads}" "${omp_name}"
+            result_set  skipped true
+            result_str  skip_reason "${why}"
+            result_emit results.jsonl
+            continue
+        fi
+        export HPCRUN_CPU_SETS="$(printf '%s\n' "${layout}" | sed -n 's/^sets=//p')"
+        idle_list="$(printf '%s\n' "${layout}" | sed -n 's/^idle=//p')"
+        echo "    idle cores: ${idle_list}"
+    elif [ "${product}" -ne "${TOPO_CORES_PER_NODE}" ] && \
        [ "${product}" -ne "${legal_smt}" ] && \
        [ "${HPCRUN_ALLOW_UNDERSUBSCRIBED:-false}" != true ]; then
         echo "    skipped: ${ppn} x ${span} = ${product} on a ${TOPO_CORES_PER_NODE}-core node"
@@ -615,7 +647,13 @@ while [ "${idx}" -lt "${#cell_name[@]}" ]; do
     # (mpich/mpich3) spells it -ppn N --cpu-bind core -d D; Open MPI has no
     # -ppn at all and spells the same request --map-by ppr:N:node:pe=D
     # --bind-to core.  See mpi_launch_flags in lib/make_apptainer_launcher.sh.
-    bound_flags="$(mpi_launch_flags "${mpi_family}" ${ppn} ${span} bound)"
+    # With idle cores the launcher binds nothing and the generated launcher
+    # pins each rank to its set (mode=listed).
+    if [ "${idle}" -gt 0 ]; then
+        bound_flags="$(mpi_launch_flags "${mpi_family}" ${ppn} ${span} listed)"
+    else
+        bound_flags="$(mpi_launch_flags "${mpi_family}" ${ppn} ${span} bound)"
+    fi
 
     #---------------------------------------------------------------------------
     # Placement first, always, and once per cell: it cannot change between
@@ -636,6 +674,7 @@ while [ "${idx}" -lt "${#cell_name[@]}" ]; do
         ranks_per_node "${ppn}" \
         threads        "${nthreads}" \
         cores_per_rank "${span}" \
+        idle_cores     "${idle_list:-none}" \
         omp            "OMP_PROC_BIND=${OMP_PROC_BIND:-unset} OMP_PLACES=${OMP_PLACES:-unset}" \
         launcher       "${launcher}" \
         mpiexec        "mpiexec -n ${nranks} ${bound_flags} ${launcher} ${REPORT_EXE}"

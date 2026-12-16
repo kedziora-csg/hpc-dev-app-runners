@@ -327,6 +327,10 @@ load_host_modules () {
 # plus one more if SMT is enabled.
 # mode=trap omits the per-rank binding request, reproducing the classic pile-up
 # the placement checker must catch.
+# mode=listed asks the launcher for no binding at all: the generated launcher
+# pins each rank itself, from HPCRUN_CPU_SETS (a placement with
+# idle_cores_per_node; lib/idle_cores.sh), which no launcher's depth binding
+# can express -- they all pack from core 0.
 #-------------------------------------------------------------------------------
 mpi_launch_flags () {
     local fam="$1" ppn="$2" depth="$3" mode="$4"
@@ -348,20 +352,23 @@ mpi_launch_flags () {
                 return 0
             fi
             case "${mode}" in
-                bound) echo "--map-by ppr:${ppn}:node:pe=${depth} --bind-to core" ;;
-                *)     echo "-N ${ppn}" ;;
+                bound)  echo "--map-by ppr:${ppn}:node:pe=${depth} --bind-to core" ;;
+                listed) echo "--map-by ppr:${ppn}:node --bind-to none" ;;
+                *)      echo "-N ${ppn}" ;;
             esac
             ;;
         pals)
             case "${mode}" in
-                bound) echo "-ppn ${ppn} --cpu-bind core -d ${depth}" ;;
-                *)     echo "-ppn ${ppn}" ;;
+                bound)  echo "-ppn ${ppn} --cpu-bind core -d ${depth}" ;;
+                listed) echo "-ppn ${ppn} --cpu-bind none" ;;
+                *)      echo "-ppn ${ppn}" ;;
             esac
             ;;
         srun)
             case "${mode}" in
-                bound) echo "--ntasks-per-node=${ppn} --cpus-per-task=${depth} --cpu-bind=cores" ;;
-                *)     echo "--ntasks-per-node=${ppn}" ;;
+                bound)  echo "--ntasks-per-node=${ppn} --cpus-per-task=${depth} --cpu-bind=cores" ;;
+                listed) echo "--ntasks-per-node=${ppn} --cpu-bind=none" ;;
+                *)      echo "--ntasks-per-node=${ppn}" ;;
             esac
             ;;
         *)
@@ -597,6 +604,22 @@ case \"\${PALS_SPOOL_DIR:-}/\" in
     /${covered}) ;;
     *) [ -d \"\${PALS_SPOOL_DIR}\" ] && _spool=(--bind \"\${PALS_SPOOL_DIR}\") ;;
 esac"
+    # A placement with idle cores: the runner exports HPCRUN_CPU_SETS, one CPU
+    # list a local rank, and mpiexec binds nothing (mode=listed), so the rank
+    # pins this shell, before gpu_bind reads the rank's cores and before the
+    # exec, so the container and the app inherit it.  Outside mpiexec (no
+    # local rank) nothing is pinned: the runner's own checks run the launcher
+    # directly.
+    _LAUNCHER_PRE="${_LAUNCHER_PRE}
+# A placement with idle cores: this rank's CPUs, from HPCRUN_CPU_SETS.
+if [ -n \"\${HPCRUN_CPU_SETS:-}\" ]; then
+    _lr=\"\${PMI_LOCAL_RANK:-\${PALS_LOCAL_RANKID:-\${OMPI_COMM_WORLD_LOCAL_RANK:-\${SLURM_LOCALID:-}}}}\"
+    if [ -n \"\${_lr}\" ]; then
+        IFS=: read -r -a _sets <<< \"\${HPCRUN_CPU_SETS}\"
+        [ -n \"\${_sets[\${_lr}]:-}\" ] || { echo \"launcher: no CPU set for local rank \${_lr} in HPCRUN_CPU_SETS (\${#_sets[@]} sets)\" >&2; exit 1; }
+        taskset -c -p \"\${_sets[\${_lr}]}\" \$\$ > /dev/null || exit 1
+    fi
+fi"
     if [ "${HPCRUN_GPU_VENDOR:-}" = nvidia ]; then
         _LAUNCHER_PRE="${_LAUNCHER_PRE}
 # One GPU a rank, the one on its own NUMA domain.

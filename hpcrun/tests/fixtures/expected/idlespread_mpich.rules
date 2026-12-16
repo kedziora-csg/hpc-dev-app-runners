@@ -1,0 +1,3 @@
+# Derived: the last core of every L3 group idle, 56 busy cores on each socket,
+# as idle_cores_per_node 16 lays out 112 cores.  Balanced on purpose: nothing
+# may fire.
