@@ -8,8 +8,8 @@
 # busy cores.  Read dgemm_sustained_gflops_total (the node's rate) beside
 # dgemm_clock_ghz (the clock the busy cores held).
 #
-# Only divisors of 128 spread evenly: 112 or 96 ranks would pack onto the
-# lowest-numbered cores and leave the idle ones on the second socket.
+# Only divisors of 128 spread evenly this way; 112 and 96 ranks, whose idle
+# cores the runner spreads (idle_cores_per_node), are derecho-dgemm-idle.
 #
 # LibSci (the best of derecho-dgemm) and OpenBLAS (HPL's), every placement and
 # both libraries in one job on one node.  N 6000 and 20 calls, as derecho-dgemm:
