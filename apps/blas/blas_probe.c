@@ -25,20 +25,34 @@
  * (libmkl_avx512, libmkl_avx2, ... or libmkl_def, its generic library),
  * read from /proc/self/maps after the timed calls.  On a non-Intel CPU MKL
  * reports its branch as AUTO, which says nothing; the loaded library does.
- * For OpenBLAS, the kernel set.  Only the library that ran is
+ * For OpenBLAS, the kernel set; for AMD's BLIS, the sub-configuration it
+ * picked from CPUID (zen3 on Milan).  Only the library that ran is
  * described, so a row cannot carry OpenBLAS's kernel name for MKL's numbers.
+ * Every library's own functions are looked up at run time, so the one source
+ * links against OpenBLAS (blas_probe) or BLIS (blas_probe-blis).
+ *
+ * BEST AND SUSTAINED, AND THE CLOCK
+ *
+ * DGEMM is reported two ways: the best call of each rank, and the rate over
+ * all the timed calls (flops / time).  With large N and many reps, the second
+ * is what a whole node sustains once its power and clock have settled -- the
+ * ceiling HPL's DGEMM-bound phase can reach.  Each rank also counts its own
+ * CPU cycles over the timed DGEMM calls (perf_event_open, user mode only), so
+ * cycles / time is the clock the cores actually held.  Where the kernel
+ * refuses the counter, the clock is simply not reported.
  */
 #define _GNU_SOURCE
 #include <dlfcn.h>
+#include <linux/perf_event.h>
 #include <mpi.h>
 #include <cblas.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-
-char *openblas_get_corename(void);
-char *openblas_get_config(void);
+#include <sys/ioctl.h>
+#include <sys/syscall.h>
+#include <unistd.h>
 
 static double now(void) { return MPI_Wtime(); }
 
@@ -103,12 +117,42 @@ static void describe_blas(void)
         if (maps) fclose(maps);
         printf("MKL kernels: %s\n", *kernels ? kernels : "unknown");
     } else if (strstr(file, "openblas")) {
+        char *(*corename)(void) = (char *(*)(void))dlsym(RTLD_DEFAULT, "openblas_get_corename");
+        char *(*config)(void) = (char *(*)(void))dlsym(RTLD_DEFAULT, "openblas_get_config");
         printf("BLAS: openblas\n");
-        printf("Core: %s\n", openblas_get_corename());
-        printf("Config: %s\n", openblas_get_config());
+        printf("Core: %s\n", corename ? corename() : "unknown");
+        printf("Config: %s\n", config ? config() : "unknown");
+    } else if (strstr(file, "blis")) {
+        /* arch_t is an enum: an int across the call. */
+        int (*arch_id)(void) = (int (*)(void))dlsym(RTLD_DEFAULT, "bli_arch_query_id");
+        const char *(*arch_str)(int) = (const char *(*)(int))dlsym(RTLD_DEFAULT, "bli_arch_string");
+        const char *(*version)(void) = (const char *(*)(void))dlsym(RTLD_DEFAULT, "bli_info_get_version_str");
+        printf("BLAS: blis\n");
+        printf("Core: %s\n", arch_id && arch_str ? arch_str(arch_id()) : "unknown");
+        printf("BLIS version: %s\n", version ? version() : "unknown");
     } else {
         printf("BLAS: unknown\n");
     }
+}
+
+/* This thread's user-mode CPU cycles; -1 where the kernel refuses. */
+static int cycles_open(void)
+{
+    struct perf_event_attr pe;
+    memset(&pe, 0, sizeof pe);
+    pe.type = PERF_TYPE_HARDWARE;
+    pe.size = sizeof pe;
+    pe.config = PERF_COUNT_HW_CPU_CYCLES;
+    pe.disabled = 1;
+    pe.exclude_kernel = 1;
+    pe.exclude_hv = 1;
+    return (int)syscall(SYS_perf_event_open, &pe, 0, -1, -1, 0);
+}
+
+static long long cycles_read(int fd)
+{
+    long long v = 0;
+    return fd >= 0 && read(fd, &v, sizeof v) == (ssize_t)sizeof v ? v : -1;
 }
 
 static int cmp(const void *a, const void *b)
@@ -143,14 +187,20 @@ int main(int argc, char **argv)
     cblas_dgemm(CblasColMajor, CblasNoTrans, CblasNoTrans, n, n, n, 1.0, a, n, b, n, 0.0, c, n);
     cblas_dgemv(CblasColMajor, CblasNoTrans, m, m, 1.0, g, m, x, 1, 0.0, y, 1);
 
-    double t_mm = 1e30, t_mv = 1e30;
+    double t_mm = 1e30, t_mv = 1e30, t_mm_all = 0;
+    int cfd = cycles_open();
+    if (cfd >= 0) { ioctl(cfd, PERF_EVENT_IOC_RESET, 0); ioctl(cfd, PERF_EVENT_IOC_ENABLE, 0); }
     for (int r = 0; r < reps; r++) {
         MPI_Barrier(MPI_COMM_WORLD);
         double t0 = now();
         cblas_dgemm(CblasColMajor, CblasNoTrans, CblasNoTrans, n, n, n, 1.0, a, n, b, n, 0.0, c, n);
         double t = now() - t0;
+        t_mm_all += t;
         if (t < t_mm) t_mm = t;
     }
+    if (cfd >= 0) ioctl(cfd, PERF_EVENT_IOC_DISABLE, 0);
+    long long cyc = cycles_read(cfd);
+    if (cfd >= 0) close(cfd);
     for (int r = 0; r < reps * 4; r++) {
         MPI_Barrier(MPI_COMM_WORLD);
         double t0 = now();
@@ -165,24 +215,40 @@ int main(int argc, char **argv)
     /* Per-rank best times; report the median rank, so one slow core is
      * visible but does not set the figure. */
     double mm = 2.0 * n * (double)n * n / t_mm / 1e9;
+    double mm_sus = 2.0 * n * (double)n * n * reps / t_mm_all / 1e9;
+    double ghz = cyc > 0 ? cyc / t_mm_all / 1e9 : -1.0;
     double mv_gbs = 8.0 * (double)m * m / t_mv / 1e9;
     double *all_mm = rank == 0 ? malloc(sizeof(double) * size) : NULL;
+    double *all_sus = rank == 0 ? malloc(sizeof(double) * size) : NULL;
+    double *all_ghz = rank == 0 ? malloc(sizeof(double) * size) : NULL;
     double *all_mv = rank == 0 ? malloc(sizeof(double) * size) : NULL;
     MPI_Gather(&mm, 1, MPI_DOUBLE, all_mm, 1, MPI_DOUBLE, 0, MPI_COMM_WORLD);
+    MPI_Gather(&mm_sus, 1, MPI_DOUBLE, all_sus, 1, MPI_DOUBLE, 0, MPI_COMM_WORLD);
+    MPI_Gather(&ghz, 1, MPI_DOUBLE, all_ghz, 1, MPI_DOUBLE, 0, MPI_COMM_WORLD);
     MPI_Gather(&mv_gbs, 1, MPI_DOUBLE, all_mv, 1, MPI_DOUBLE, 0, MPI_COMM_WORLD);
     int all_ok = 0;
     MPI_Reduce(&ok, &all_ok, 1, MPI_INT, MPI_MIN, 0, MPI_COMM_WORLD);
 
     if (rank == 0) {
         qsort(all_mm, size, sizeof(double), cmp);
+        qsort(all_sus, size, sizeof(double), cmp);
+        qsort(all_ghz, size, sizeof(double), cmp);
         qsort(all_mv, size, sizeof(double), cmp);
-        double sum_mm = 0, sum_mv = 0;
-        for (int i = 0; i < size; i++) { sum_mm += all_mm[i]; sum_mv += all_mv[i]; }
+        double sum_mm = 0, sum_sus = 0, sum_mv = 0;
+        for (int i = 0; i < size; i++) { sum_mm += all_mm[i]; sum_sus += all_sus[i]; sum_mv += all_mv[i]; }
         printf("blas_probe: ranks %d, dgemm order %d, dgemv order %d, best of %d\n", size, n, m, reps);
         describe_blas();
         printf("DGEMM GFLOPS per rank (median): %.3f\n", all_mm[size / 2]);
         printf("DGEMM GFLOPS per rank (min): %.3f\n", all_mm[0]);
         printf("DGEMM GFLOPS total: %.3f\n", sum_mm);
+        printf("DGEMM GFLOPS sustained per rank (median): %.3f\n", all_sus[size / 2]);
+        printf("DGEMM GFLOPS sustained total: %.3f\n", sum_sus);
+        printf("DGEMM seconds timed (rank 0): %.1f\n", t_mm_all);
+        if (all_ghz[0] > 0) {
+            printf("DGEMM clock GHz per rank (median): %.3f\n", all_ghz[size / 2]);
+            printf("DGEMM clock GHz per rank (min): %.3f\n", all_ghz[0]);
+            printf("DGEMM clock GHz per rank (max): %.3f\n", all_ghz[size - 1]);
+        }
         printf("DGEMV GB/s per rank (median): %.3f\n", all_mv[size / 2]);
         printf("DGEMV GB/s total: %.3f\n", sum_mv);
         printf("Valid: %s\n", all_ok ? "true" : "false");

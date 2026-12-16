@@ -1,0 +1,50 @@
+# The DGEMM ceiling of a Derecho CPU node: 128 single-threaded DGEMMs at once,
+# one rank a core, each on its own matrices -- no HPL, no communication.  The
+# question is the gap between netlib HPL here (3.43-3.53 TFLOP/s a node) and
+# the TOP500 run of the CPU partition (10.32 PFLOP/s on 2,472 nodes, 4.18 a
+# node, 83% of the 5.02 TFLOP/s base-clock peak):
+#   - well above 4.2 sustained: the node can do it, and the gap is in HPL;
+#   - near 3.6-3.8: the node delivers less than it did for that run (clock,
+#     power), and no change inside the image closes it.
+# dgemm_clock_ghz is the clock the cores held, from their own cycle counters.
+#
+# Two libraries, as variants run in the same job on the same node: the
+# image's OpenBLAS (DYNAMIC_ARCH) and AMD's BLIS (AOCL-BLAS 6.0.0, amdzen),
+# both single-threaded and built with the system gcc (apps/blas/build.sh).
+#
+#     ../validate derecho-dgemm
+#     ../submit   derecho-dgemm --account <PROJECT>
+#
+# N 6000: three matrices of 288 MB a rank, 110 GB a node, and 0.43 TFLOP a
+# call, about 13 s a call at 33 GFLOP/s.  20 calls hold every core busy for
+# about 4.5 minutes, long enough for the clock to settle.  DGEMV is cut to
+# M 1024, since it is not the question here.
+schema: 2
+cluster: derecho
+
+defaults:
+  nodes: 1
+  walltime: "00:45:00"
+  repeats: 2
+  scale: node
+
+images:
+  list: [leap-gcc14-mpich-blas-znver3.sif]
+
+apps:
+  - name: blas
+    env: {BLAS_N: 6000, BLAS_M: 1024, BLAS_REPS: 20}
+
+placements:
+  - {name: pureMPI, ranks_per_node: 128, threads: 1}
+
+omp_variants:
+  - {name: percore, OMP_PROC_BIND: close, OMP_PLACES: cores}
+
+variants:
+  - {name: openblas, env: {BLAS_LIB: openblas}}
+  - {name: blis,     env: {BLAS_LIB: blis}}
+
+sweep:
+  matrix:  [images, apps, placements, omp_variants, variants]
+  per_job: [placements, omp_variants, variants]   # both libraries on ONE node
