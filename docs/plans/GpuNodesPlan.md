@@ -1470,3 +1470,99 @@ part of this phase's acceptance.
   fits. The H100 is sm_90, a second GPU target, and so a test of D3's naming.
 - `BenchmarkRunnerPlan.md` §11 item 3 (GPU placement) is answered by D5, step
   1.4 and the `gpu_far` rule, if they are accepted.
+
+## 7. The DGEMM ceiling of a CPU node (2026-12-16)
+
+**The question.** The TOP500 entry for Derecho's CPU partition is 10.32
+PFLOP/s on 316,416 cores: 2,472 nodes of 128 cores, 4.18 TFLOP/s a node, 83%
+of a node's 5.02 TFLOP/s peak at the 2.45 GHz base clock (128 cores x 16
+flops a cycle). Netlib HPL here gives 3.43-3.53 (step 4's `hpl`). Is the gap
+in HPL, in the BLAS, or in the node?
+
+**The probe.** `apps/blas` measures the arithmetic alone: one single-threaded
+DGEMM a rank on its own matrices, every core busy, no communication.
+`blas_probe` now also reports the rate over all its timed calls (not only the
+best call), and each rank's clock, from its own cycle counter
+(`perf_event_open`, user mode) over those calls. Four libraries, as variants
+on one node:
+- the image's OpenBLAS (DYNAMIC_ARCH);
+- AMD's BLIS (AOCL-BLAS 6.0.0, `amdzen`, single-threaded), built in the image
+  beside it as `blas_probe-blis`;
+- HPE Cray LibSci 25.03.0 and oneMKL 2025.2 from the host, preloaded through
+  `host_libraries:` (sites/ncar/derecho.yaml).
+
+**One core** (a login node, inside the gcc14 image): all four near peak.
+
+| library | GFLOP/s | clock | flops a cycle (of 16) |
+|---|---|---|---|
+| LibSci | 53.7 | 3.54 GHz | 15.2 |
+| BLIS | 53.1 | 3.54 GHz | 15.0 |
+| OpenBLAS | 51.9 | 3.54 GHz | 14.7 |
+| MKL (its generic `def` kernels) | 49.8 | 3.55 GHz | 14.0 |
+
+So the BLIS built here is not a poor build: a core does 94% of what it can.
+
+**A whole node** (`derecho-dgemm`, job 8561790, `dec0373`; N 6000, 20 calls,
+about 5 minutes of every core busy; two runs each, within 0.1%):
+
+| library | TFLOP/s a node | clock under load | flops a cycle |
+|---|---|---|---|
+| LibSci | **4.008** | 2.29 GHz | 13.7 |
+| OpenBLAS | 3.841 | 2.14 GHz | 14.0 |
+| BLIS | 3.809 | 2.31 GHz | 12.9 |
+| MKL | 3.251 | 1.92 GHz | 13.2 |
+
+**Busy cores** (`derecho-dgemm-cores`, job 8563049, `dec1627`;
+`derecho-dgemm-idle`, job 8563500, `dec2360`, with its own 128-core control).
+112 and 96 ranks leave 16 and 32 cores idle, spread one and two a CCD by
+`idle_cores_per_node` (BenchmarkRunnerPlan.md, "Idle cores per node"); 64
+and 32 by `cores_per_rank`. LibSci:
+
+| busy cores | TFLOP/s a node | clock | GFLOP/s a busy core | against 128 |
+|---|---|---|---|---|
+| 128 | 4.01 | 2.28 GHz | 31.3 | |
+| 112 | 3.78 | 2.44 GHz | 33.7 | -6% |
+| 96 | 3.49 | 2.60 GHz | 36.3 | -13% |
+| 64 | 2.75 | 3.00 GHz | 43.0 | -31% |
+| 32 | 1.51 | 3.23 GHz | 47.3 | -62% |
+
+**What it says.**
+- **The ceiling is the node's, not HPL's.** With every core busy the cores
+  hold 2.1-2.3 GHz, below the base clock, and no library gets past 4.01
+  TFLOP/s of DGEMM. Three nodes agree: 4.008, 4.018 and 4.009 on LibSci.
+  HPL cannot beat its own DGEMM, so 4.18 a node is out of reach of these
+  nodes as they run today, whatever the image holds.
+- **The node is limited by power.** Each library runs at its own clock
+  (OpenBLAS 2.14, BLIS 2.31, MKL 1.92 GHz), as code that draws more power a
+  cycle is given fewer cycles. One core alone runs at 3.54.
+- **Netlib HPL is already close.** 3.53 TFLOP/s (`xhpl-omp`, 32 x 4) is 92%
+  of the node's OpenBLAS DGEMM, a usual ratio. LibSci's DGEMM is 4% above
+  OpenBLAS's; an `xhpl` on LibSci might reach 3.65-3.7.
+- **Fewer busy cores never pay.** The clock rises, and work a cycle a little
+  (13.7 to 14.3 flops a cycle at 64 cores), but never enough: every core taken
+  away loses more than the rest gain. The TOP500 run did not get its 4.18 by
+  leaving cores idle.
+- **BLIS is not faster than OpenBLAS here**, on one core or on all of them.
+
+**The nvhpc BLIS runs of `hpl-blis` were a setup error** (job 8548850,
+2026-12-15, 16 x 8, N 60000). In the nvhpc images `xhpl-blis` loads two
+OpenMP runtimes: libgomp, for the gcc-built BLIS, and libnvomp, which nvc
+links into every program. libgomp starts first and pins the main thread to
+its first core; the worker threads, started through libnvomp, inherit that
+one core, so a rank's eight threads shared one core, under PALS's
+`--cpu-bind depth -d 8` as under Open MPI's binding. With libgomp preloaded
+the same binary gives 3.01 TFLOP/s at that N, level with gcc14's BLIS (3.00)
+and nvhpc's OpenMP OpenBLAS (3.00). The fix belongs to `apps/hpl/build.sh`
+on the `app-hpl` branch: link libgomp ahead of libnvomp, or nvc's `-nomp`.
+
+**Open.**
+- Whether the CPU nodes' power settings (power-management mode, configured
+  power limit, any node-level cap) changed after the TOP500 run, and which
+  HPL build and `HPL.dat` it used: a question for CISL or HPE.
+- An `xhpl` on LibSci, for the remaining 4%.
+- `idle_cores_per_node` under Open MPI on a compute node; only the PALS path
+  has run.
+
+Results in `hpc-dev-app-runners-results/2026-12-dgemm/` (`derecho-dgemm`,
+`derecho-dgemm-cores`, `derecho-dgemm-idle`) and
+`2026-12-hpl/blis-nvhpc-diag/`.
