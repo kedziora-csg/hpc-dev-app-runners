@@ -1611,9 +1611,10 @@ McCalpin's own code on the CPU gives the closer comparison.
         `xhpl-blis`; `HPL_BLAS=blis` runs it.
         - BLIS's configure knows gcc and icx (as clang) but not nvc, so the
           nvhpc images build it with the system gcc 14. Its libgomp is then
-          loaded beside the libnvomp that nvc links into every program, but
-          not used: libnvomp exports gcc's `GOMP_` interface and comes first,
-          so every OpenMP call of BLIS's binds to it (`LD_DEBUG=bindings`).
+          loaded beside the libnvomp that nvc links into every program. As
+          first built, libnvomp came first and answered BLIS's calls
+          (`LD_DEBUG=bindings`), but libgomp still started up, and that broke
+          the nvhpc runs (below); `xhpl-blis` now links libgomp first.
         - Builds in about 45 s; it picks its `zen3` kernels on Milan
           (`BLIS_ARCH_DEBUG=1`).
         - `hpl-blis`, jobs 8529452-64, the same cells as `hpl-ompblas`. Median
@@ -1634,10 +1635,21 @@ McCalpin's own code on the CPU gives the closer comparison.
           On one core alone the two libraries are level (49 GFLOP/s each,
           N 8000, one rank, on a login node), so the loss at 128 x 1 is in
           128 copies side by side, presumably in the shared L3. Not measured.
-        - **nvhpc's runtime and BLIS's threads do not mix.** 32 x 4's first
+        - **The nvhpc row is a link error, not a measurement.** 32 x 4's first
           run took 2373 s against 800-1100; its second, and the first runs of
-          16 x 8 and 8 x 16, did not finish within the 1-hour walltime.
-          Not pursued: the threads are libnvomp's, and the answer is clear.
+          16 x 8 and 8 x 16, did not finish within the 1-hour walltime. The
+          cause (job 8548850, 2026-12-15, 16 x 8 at N 60000): libgomp, loaded
+          for BLIS, starts up and pins the main thread to its first core; the
+          worker threads, started through libnvomp, inherit that one core, so
+          a rank's threads shared one core, under Open MPI's binding and under
+          PALS's `--cpu-bind depth -d 8` alike. With libgomp preloaded the same
+          binary gave 3.01 TFLOP/s, level with gcc14's BLIS (3.00) and nvhpc's
+          OpenMP OpenBLAS (3.00). Fixed 2026-12-16: `build.sh` links gcc's
+          libgomp ahead of libnvomp (`-Wl,--no-as-needed`), so one runtime
+          starts and places the threads; a DGEMM on 8 cores in the nvhpc image
+          went from 28.6 GFLOP/s, all threads on one CPU, to 398. nvc's
+          `-nomp` is no fix: BLIS then runs one thread. The nvhpc cells need
+          rerunning on a rebuilt image.
         - **So the remaining gap is not the BLAS either**, at least not
           OpenBLAS against BLIS on these nodes. What is left is N, which the
           node's memory bounds, and the 7773X's cache and clock, neither of

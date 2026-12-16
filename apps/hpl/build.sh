@@ -245,10 +245,16 @@ echo "OpenBLAS with OpenMP: ${omp_blas_status}"
 #     default), as in AMD's own builds.
 #   * The image's compiler where BLIS's configure knows it (gcc; icx, which it
 #     treats as clang; clang).  It does not know nvc, so the nvhpc images build
-#     it with the system gcc.  Its libgomp is then loaded beside libnvomp, which
-#     nvc links into every program, but not used: libnvomp exports gcc's GOMP_
-#     interface and, as xhpl's own dependency, comes first, so BLIS's threads
-#     run on nvhpc's runtime (LD_DEBUG=bindings, checked 2026-12-14).
+#     it with the system gcc, and xhpl-blis is linked with that gcc's libgomp
+#     AHEAD of the libnvomp nvc links into every program.  Both runtimes load
+#     either way; what matters is which answers BLIS's calls.  Left to nvc,
+#     libnvomp came first and started BLIS's threads, but libgomp still
+#     started up and pinned the main thread to its first core, which the
+#     threads inherited: a rank's 8 threads on one core, 1.10 TFLOP/s at
+#     32 x 4 and jobs killed at the walltime (GpuNodesPlan.md, step 4; job
+#     8548850).  With libgomp first, one runtime does both, and the threads
+#     spread (398 GFLOP/s on 8 cores against 28.6, 2026-12-16).  nvc's -nomp
+#     is no fix: BLIS then runs one thread.
 #   * BLIS sets each kernel's flags itself (-march=znver3 for the zen3 kernels
 #     and so on), so CFLAGS and friends are unset, as for OpenBLAS.
 #   * HPL_BLIS=0 skips it.
@@ -264,7 +270,9 @@ if [ "${HPL_BLIS}" != "0" ]; then
         gcc*)   bl_cc="$(command -v gcc)" ;;
         oneapi) bl_cc="$(command -v icx)" ;;
         aocc)   bl_cc="$(command -v clang)" ;;
-        *)      bl_cc=/usr/bin/gcc; bl_lflags="" ;;     # nvhpc: BLIS does not know nvc
+        *)      bl_cc=/usr/bin/gcc                      # nvhpc: BLIS does not know nvc
+                # gcc's libgomp first, kept even though xhpl calls none of it
+                bl_lflags="-Wl,--no-as-needed $(${bl_cc} -print-file-name=libgomp.so.1) -Wl,--as-needed" ;;
     esac
     echo && echo "AMD BLIS ${BLIS_VERSION} (amdzen, OpenMP), CC=${bl_cc}, xhpl-blis linked with ${bl_lflags:-<no OpenMP flag>}"
     cd ${STAGE_DIR} && rm -rf ${bl_src}
