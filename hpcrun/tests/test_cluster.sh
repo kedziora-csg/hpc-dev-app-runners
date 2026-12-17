@@ -149,8 +149,59 @@ want "openmpi rank wider than a socket" "--map-by ppr:1:node --bind-to none" \
 want "openmpi rank of one socket"       "--map-by ppr:2:node:pe=64 --bind-to core" \
      "$(run "TOPO_CORES_PER_SOCKET=64 mpi_launch_flags openmpi 2 64 bound")"
 
+# listed: the launcher binds nothing, and the generated launcher pins each rank.
+want "pals listed"     "-ppn 112 --cpu-bind none"     "$(run "mpi_launch_flags mpich 112 1 listed")"
+want "openmpi listed"  "--map-by ppr:112:node --bind-to none" \
+                       "$(run "mpi_launch_flags openmpi 112 1 listed")"
+
 run "mpi_launch_flags nosuch 1 1 bound" >/dev/null 2>&1
 want "a family the cluster does not list is refused" 1 "$?"
+
+#-- idle cores -------------------------------------------------------------------
+echo
+echo "idle cores"
+idle () { bash -c "
+    export TOPO_CORES_PER_NODE=128 TOPO_SOCKETS=2 TOPO_CORES_PER_L3=8 TOPO_SMT=2
+    export TOPO_SMT_STRIDE=128 TOPO_SMT_LAYOUT=block $2
+    . '${HERE}/../lib/idle_cores.sh'
+    idle_core_sets $1" 2>&1; }
+# busy cores per socket, from the sets: socket = core / 64, core = first CPU % 128
+per_socket () { sed -n 's/^sets=//p' | tr ':' '\n' | tr ',' '\n' \
+    | awk '$1 < 128 { s[int($1 / 64)]++ } END { printf "%d/%d", s[0], s[1] }'; }
+out="$(idle "16 1")"
+want "16 idle: the last core of every L3 group" \
+    "idle=7,15,23,31,39,47,55,63,71,79,87,95,103,111,119,127" "$(echo "${out}" | grep '^idle=')"
+want "16 idle: 112 ranks, 56 busy cores a socket" "112 56/56" \
+    "$(echo "${out}" | sed -n 's/^sets=//p' | tr ':' '\n' | wc -l | tr -d ' ') $(echo "${out}" | per_socket)"
+want "a rank gets both SMT siblings of its core" "0,128" \
+    "$(echo "${out}" | sed -n 's/^sets=//p' | cut -d: -f1)"
+want "15 idle: as even as it divides" "56/57" "$(idle "15 1" | per_socket)"
+want "16 idle, 2 cores a rank: 56 ranks" "56" \
+    "$(idle "16 2" | sed -n 's/^sets=//p' | tr ':' '\n' | wc -l | tr -d ' ')"
+want "4 idle a socket go to evenly spaced L3 groups" "idle=15,31,47,63,79,95,111,127" \
+    "$(idle "8 2" | grep '^idle=')"
+want "interleaved siblings are adjacent CPUs" "0,1" \
+    "$(idle "16 1" "TOPO_SMT_LAYOUT=interleaved" | sed -n 's/^sets=//p' | cut -d: -f1)"
+idle "8 8" >/dev/null; want "busy cores a socket cannot divide into ranks: refused" 1 "$?"
+idle "16 1" "TOPO_SMT_LAYOUT=unknown" >/dev/null; want "an unknown SMT layout is refused" 1 "$?"
+
+# The generated launcher pins its rank from HPCRUN_CPU_SETS before the exec.
+mkdir -p "${TMP}/pinbin"
+printf '#!/bin/bash\nsed -n "s/^Cpus_allowed_list:[[:space:]]*//p" /proc/self/status\n' > "${TMP}/pinbin/apptainer"
+chmod +x "${TMP}/pinbin/apptainer"
+run "make_apptainer_launcher '${TMP}/pin.sh' '${TMP}/fs/image.sif' mpich" >/dev/null 2>&1
+cpu="$(python3 -c 'import os; print(sorted(os.sched_getaffinity(0))[-1])')"
+want "the launcher pins a rank to its own set" "${cpu}" \
+    "$(PATH="${TMP}/pinbin:${PATH}" HPCRUN_CPU_SETS="none:${cpu}" PMI_LOCAL_RANK=1 bash "${TMP}/pin.sh" 2>&1 | tail -1)"
+PATH="${TMP}/pinbin:${PATH}" HPCRUN_CPU_SETS="${cpu}" PMI_LOCAL_RANK=3 bash "${TMP}/pin.sh" >/dev/null 2>&1
+want "a local rank with no set is refused" 1 "$?"
+want "outside mpiexec nothing is pinned" "$(python3 -c 'import os; print(len(os.sched_getaffinity(0)))')" \
+    "$(PATH="${TMP}/pinbin:${PATH}" HPCRUN_CPU_SETS="${cpu}" bash "${TMP}/pin.sh" 2>&1 | tail -1 \
+       | python3 -c 'import sys
+n = 0
+for part in sys.stdin.read().strip().split(","):
+    a, _, b = part.partition("-"); n += int(b or a) - int(a) + 1
+print(n)')"
 
 #-- refusing, rather than guessing ----------------------------------------------
 echo

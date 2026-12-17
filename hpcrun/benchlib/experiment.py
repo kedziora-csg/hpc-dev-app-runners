@@ -39,6 +39,14 @@ packs consecutively from core 0: a smaller product does not idle the spare cores
 it crowds every rank onto the lowest-numbered ones -- the low chiplets on Derecho,
 the first socket on a two-socket Intel node.  That is a wrong answer that looks
 like a valid data point, which is the worst kind.
+
+A placement that means to leave cores idle says how many, with
+`idle_cores_per_node`, and is then held to the rest: ranks_per_node x
+cores_per_rank must equal cores_per_node minus the idle cores.  The runner, not
+the launcher, chooses which cores are idle, spread over the sockets and their
+L3 groups (lib/idle_cores.sh), and pins each rank itself.  Each socket's busy
+cores must divide by cores_per_rank, or a rank would cross sockets; and the job
+must hold its nodes whole (exclusive), or the idle cores are someone else's.
 """
 
 import os
@@ -286,6 +294,41 @@ def span(placement):
     return placement.get("cores_per_rank", placement["threads"])
 
 
+def idle_problem(exp, placement):
+    """Why a placement with idle_cores_per_node cannot be laid out, or None.
+    The same split as lib/idle_cores.sh: sockets as evenly as the count divides,
+    the first sockets taking the extra core."""
+    name = placement["name"]
+    idle = placement["idle_cores_per_node"]
+    cores = exp.cluster.cores_per_node
+    sockets = exp.cluster.sockets or 1
+    if idle >= cores:
+        return ("placement %r: %d idle cores on a %d-core node leaves none busy"
+                % (name, idle, cores))
+    if not exp.defaults["exclusive"]:
+        return ("placement %r: idle cores need the node to itself; with "
+                "defaults.exclusive: false they are not idle but someone else's"
+                % name)
+    product = placement["ranks_per_node"] * span(placement)
+    busy = cores - idle
+    if product != busy:
+        return ("placement %r: %d ranks/node x %d cores a rank = %d, but %d of %d "
+                "cores idle leaves %d busy. The product must equal the busy cores."
+                % (name, placement["ranks_per_node"], span(placement), product,
+                   idle, cores, busy))
+    if cores % sockets:
+        return None             # the runner judges what the node really is
+    per_socket = cores // sockets
+    for s in range(sockets):
+        kept = per_socket - (idle // sockets + (1 if s < idle % sockets else 0))
+        if kept % span(placement):
+            return ("placement %r: socket %d keeps %d busy cores, which %d-core "
+                    "ranks do not divide, so a rank would cross sockets. Choose "
+                    "idle cores that leave each socket a multiple of cores_per_rank."
+                    % (name, s, kept, span(placement)))
+    return None
+
+
 def geometry_problem(exp, placement):
     """Why this placement's ranks x cores a rank is not a legal product, or None."""
     cores = exp.cluster.cores_per_node
@@ -295,6 +338,8 @@ def geometry_problem(exp, placement):
                 "a core. Ask for that with the threads alone (the SMT product), "
                 "not with a span narrower than the threads."
                 % (placement["name"], placement["threads"], span(placement)))
+    if placement.get("idle_cores_per_node"):
+        return idle_problem(exp, placement)
     product = placement["ranks_per_node"] * span(placement)
     if product in (cores, cores * smt):
         return None
@@ -304,8 +349,9 @@ def geometry_problem(exp, placement):
     return ("placement %r: %d ranks/node x %d cores a rank = %d, which %ssubscribes a "
             "%d-core node (legal products: %d, or %d with SMT). --cpu-bind depth "
             "packs from core 0, so this crowds every rank onto the lowest-numbered "
-            "rather than %s. Set defaults.allow_undersubscribed: true if that is "
-            "the experiment."
+            "rather than %s. To leave cores idle on purpose, say how many with "
+            "idle_cores_per_node, and the runner spreads them; or set "
+            "defaults.allow_undersubscribed: true if packing is the experiment."
             % (placement["name"], placement["ranks_per_node"], span(placement),
                product, how, cores, cores, cores * smt,
                "idling the spare cores" if how == "under" else "failing"))

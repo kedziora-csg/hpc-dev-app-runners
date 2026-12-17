@@ -1,9 +1,16 @@
 #!/bin/bash
 #-------------------------------------------------------------------------------
-# blas/launch -- print the argv for this cell, one line.
+# blas/launch -- print the argv for this cell, one line.  BLAS_LIB=blis runs
+# blas_probe-blis, the same probe on AMD's BLIS; the default is OpenBLAS.
+# prepare has already declined a BLAS_LIB this image cannot run.
 #-------------------------------------------------------------------------------
+bindir="${BLAS_BIN_DIR:-/container/bin}"
+case "${BLAS_LIB:-openblas}" in
+    blis) probe="${bindir}/blas_probe-blis" ;;
+    *)    probe="${bindir}/blas_probe" ;;
+esac
 case "${HPCRUN_SCALE:-node}" in
     smoke) n="${BLAS_N:-256}";  m="${BLAS_M:-512}"  ;;
     *)     n="${BLAS_N:-2048}"; m="${BLAS_M:-8192}" ;;
 esac
-echo "/container/bin/blas_probe ${n} ${m} ${BLAS_REPS:-5}"
+echo "${probe} ${n} ${m} ${BLAS_REPS:-5}"

@@ -1,0 +1,3 @@
+# Derived: cores 112-127 idle, as depth binding packs 112 cores from core 0:
+# 64 busy on the first socket, 48 on the second.
+idle_unbalanced

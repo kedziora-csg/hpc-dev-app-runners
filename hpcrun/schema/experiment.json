@@ -164,6 +164,11 @@
             "type": "integer",
             "minimum": 1,
             "description": "The nodes this placement's job asks for, in place of defaults.nodes (and --nodes): four GPUs as 4 ranks on 1 node, 2 on 2 or 1 on 4 are three placements of one experiment. A job runs on one node count, so placements that state different ones must be a job axis, not in sweep.per_job."
+          },
+          "idle_cores_per_node": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Cores each node leaves idle on purpose: 112 ranks on a 128-core node is 16 idle. The runner chooses them, spread over the sockets as evenly as the count divides and, within a socket, over its L3 groups (one per CCD for 16 on Derecho), and pins each rank to its busy cores itself, since every launcher's depth binding packs from core 0. ranks_per_node x cores_per_rank must equal the busy cores, each socket's busy cores must divide by cores_per_rank, and the job must hold its nodes whole (exclusive). Results record the idle cores in placement.idle_cores."
           }
         }
       }

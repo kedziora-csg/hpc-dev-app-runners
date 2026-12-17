@@ -56,6 +56,15 @@
 #                        oversubscription case.
 #                       -> l3_straddle, numa_straddle, socket_straddle
 #
+#   idlespread_mpich.out the last core of every L3 group left idle (cores 7, 15,
+#                        ... 127), as idle_cores_per_node 16 lays out: 112
+#                        busy cores a node, 56 on each socket.  A deliberate,
+#                        balanced undersubscription.          -> no rules
+#
+#   idlepacked_mpich.out the top 16 cores left idle instead (112-127), as depth
+#                        binding packs 112 cores: 64 busy on the first socket,
+#                        48 on the second.                 -> idle_unbalanced
+#
 # Between them these six cover every rule in placement_rules.sh except
 # partial_core and oversubscription, which the two captured traps already cover,
 # and spread_short, which packedhalf_mpich.out below covers.
@@ -98,6 +107,8 @@ derive () {
 
         /^MPI rank / {
             for (i = 1; i <= NF; i++) if ($i == "core") c = $(i + 1) + 0
+            if (mode == "idlespread" && c % 8 == 7) next
+            if (mode == "idlepacked" && c >= 112)   next
             if (mode == "perthread") {
                 set_field("cpu", c); set_field("nallowed", 1); set_field("affinity", c)
             } else if (mode == "unbound") {
@@ -125,6 +136,11 @@ derive () {
             split(substr(line, 1, q - 1), f, ",")
             c = f[6] + 0
 
+            if (mode == "idlespread" || mode == "idlepacked") {
+                if (mode == "idlespread" && c % 8 == 7) next
+                if (mode == "idlepacked" && c >= 112)   next
+                print; next
+            }
             if (mode == "perthread")      { f[5] = c;  f[11] = 1;          emit_csv(f, c) }
             else if (mode == "unbound")   { f[11] = 2 * stride;            emit_csv(f, "0-" (2 * stride - 1)) }
             else if (mode == "splitmask") {                                emit_csv(f, c "," (c + 1)) }
@@ -153,6 +169,8 @@ derive smt256_mpich.out     smt256
 derive unbound_mpich.out    unbound
 derive splitmask_mpich.out  splitmask
 derive offset_mpich.out     offset
+derive idlespread_mpich.out idlespread
+derive idlepacked_mpich.out idlepacked
 
 #-------------------------------------------------------------------------------
 # From ../spread_half_mpich.out, a captured 1 x 64 threads over 128 cores:

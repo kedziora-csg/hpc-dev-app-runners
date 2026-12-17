@@ -163,6 +163,8 @@ def job_env(exp, job, results_dir, profile=None):
             "HPCRUN_CELL_%d_THREADS=%s" % (i, _sh(cell.placement["threads"])),
             "HPCRUN_CELL_%d_CORES_PER_RANK=%s"
             % (i, _sh(cell.placement.get("cores_per_rank", cell.placement["threads"]))),
+            "HPCRUN_CELL_%d_IDLE_CORES=%s"
+            % (i, _sh(cell.placement.get("idle_cores_per_node", 0))),
             "HPCRUN_CELL_%d_OMP=%s" % (i, _sh(cell.omp["name"])),
             "HPCRUN_CELL_%d_OMP_PROC_BIND=%s" % (i, _sh(cell.omp.get("OMP_PROC_BIND", ""))),
             "HPCRUN_CELL_%d_OMP_PLACES=%s" % (i, _sh(cell.omp.get("OMP_PLACES", ""))),
@@ -206,6 +208,7 @@ def job_record(exp, job, results_dir, profile=None):
                    "threads": c.placement["threads"],
                    "cores_per_rank": c.placement.get("cores_per_rank",
                                                      c.placement["threads"]),
+                   "idle_cores_per_node": c.placement.get("idle_cores_per_node", 0),
                    "omp": dict({"name": c.omp["name"]},
                                **{k: v for k, v in c.omp.items() if k != "name"}),
                    "variant": {"name": c.variant["name"],

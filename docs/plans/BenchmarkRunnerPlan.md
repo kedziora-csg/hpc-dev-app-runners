@@ -2039,6 +2039,36 @@ documents to `docs/` (not now).
 the results format; every published image name and digest pin; and the
 factory's files, which move separately and as a whole.
 
+### Idle cores per node, as built (2026-12-16, branch `blas-blis`)
+
+**Why.** The DGEMM ceiling of a Derecho CPU node (`derecho-dgemm`,
+GpuNodesPlan.md) is set by its clock under load, 2.1-2.3 GHz with all 128
+cores busy, and the next question was whether a node does more with some
+cores idle. Every launcher's depth binding packs ranks from core 0, so 112
+ranks leave the last 16 cores idle, all on the second socket; that is why
+`allow_undersubscribed` is off by default, and why only divisors of 128 could
+be spread with `cores_per_rank`.
+
+**What.** A placement says `idle_cores_per_node: N`.
+- **Held to the busy cores:** `ranks_per_node x cores_per_rank` must equal
+  `cores_per_node - N`. Each socket's busy cores must divide by
+  `cores_per_rank`, or a rank would cross sockets; the job must be exclusive.
+  `validate` refuses the rest (`benchlib/experiment.py`, `idle_problem`).
+- **Spread by the runner** (`lib/idle_cores.sh`), from the probed topology:
+  over the sockets as evenly as the count divides, then over each socket's L3
+  groups, the highest-numbered cores of a group first. 16 idle on Derecho is
+  the last core of every CCD; 15 is 8 and 7.
+- **Pinned by the launcher, not by mpiexec.** mpiexec binds nothing
+  (`mpi_launch_flags ... listed`); the runner exports `HPCRUN_CPU_SETS`, one
+  CPU list a local rank, and the generated launcher pins its own shell with
+  `taskset` before `gpu_bind` and the exec. One mechanism for PALS, Open MPI
+  and srun, the same place the GPU is chosen, and no launcher's list syntax
+  to get wrong.
+- **Recorded and checked:** the placement report's header and each result
+  row carry `placement.idle_cores`; a new rule, `idle_unbalanced` (warn),
+  fires when the sockets' busy cores differ by more than one, unless cores are
+  oversubscribed, which `oversubscription` already reports.
+
 ---
 
 ## 11. Open questions
