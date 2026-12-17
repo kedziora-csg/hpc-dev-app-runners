@@ -2,12 +2,12 @@
 #-------------------------------------------------------------------------------
 # blas/launch -- print the argv for this cell, one line.  BLAS_LIB=blis runs
 # blas_probe-blis, the same probe on AMD's BLIS; the default is OpenBLAS.
+# prepare has already declined a BLAS_LIB this image cannot run.
 #-------------------------------------------------------------------------------
+bindir="${BLAS_BIN_DIR:-/container/bin}"
 case "${BLAS_LIB:-openblas}" in
-    openblas) probe=/container/bin/blas_probe ;;
-    blis)     probe=/container/bin/blas_probe-blis
-              [ -x "${probe}" ] || { echo "blas: BLAS_LIB=blis, but this image has no blas_probe-blis (see its app.yaml)" >&2; exit 1; } ;;
-    *)        echo "blas: BLAS_LIB is openblas or blis, not '${BLAS_LIB}'" >&2; exit 1 ;;
+    blis) probe="${bindir}/blas_probe-blis" ;;
+    *)    probe="${bindir}/blas_probe" ;;
 esac
 case "${HPCRUN_SCALE:-node}" in
     smoke) n="${BLAS_N:-256}";  m="${BLAS_M:-512}"  ;;

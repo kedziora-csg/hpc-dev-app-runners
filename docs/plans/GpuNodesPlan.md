@@ -1829,6 +1829,16 @@ about 5 minutes of every core busy; two runs each, within 0.1%):
 | BLIS | 3.809 | 2.31 GHz | 12.9 |
 | MKL | 3.251 | 1.92 GHz | 13.2 |
 
+These totals, and the busy-core ones below, are the ranks' own sustained rates
+summed, and each clock counted the cycles a rank spent spinning in
+`MPI_Barrier` between calls as well as in DGEMM. Both lean high: a call
+lasts as long as its slowest rank, while the rest wait. Since 2026-12-17
+(review of #18) the probe reports the node's rate -- all ranks' work over the
+sum of each call's slowest rank -- as `dgemm_sustained_gflops_total`, keeps the
+old sum as `dgemm_sustained_gflops_ranksum`, and counts cycles inside the
+DGEMM calls only. On 4 ranks of a login node the two totals differ by 1.2%;
+these runs have not been repeated with it.
+
 **Busy cores** (`derecho-dgemm-cores`, job 8563049, `dec1627`;
 `derecho-dgemm-idle`, job 8563500, `dec2360`, with its own 128-core control).
 112 and 96 ranks leave 16 and 32 cores idle, spread one and two a CCD by
@@ -1869,8 +1879,9 @@ its first core; the worker threads, started through libnvomp, inherit that
 one core, so a rank's eight threads shared one core, under PALS's
 `--cpu-bind depth -d 8` as under Open MPI's binding. With libgomp preloaded
 the same binary gives 3.01 TFLOP/s at that N, level with gcc14's BLIS (3.00)
-and nvhpc's OpenMP OpenBLAS (3.00). The fix belongs to `apps/hpl/build.sh`
-on the `app-hpl` branch: link libgomp ahead of libnvomp, or nvc's `-nomp`.
+and nvhpc's OpenMP OpenBLAS (3.00). The fix, in `apps/hpl/build.sh`
+(#17), links libgomp ahead of libnvomp. nvc's `-nomp` is no fix: BLIS then
+runs only one thread.
 
 **Open.**
 - Whether the CPU nodes' power settings (power-management mode, configured

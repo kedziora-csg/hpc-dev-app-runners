@@ -1,0 +1,19 @@
+#!/bin/bash
+#-------------------------------------------------------------------------------
+# blas/prepare <rundir> -- check the cell's BLAS_LIB before it runs.
+#
+# BLAS_LIB=openblas (the default) runs blas_probe and BLAS_LIB=blis runs
+# blas_probe-blis (launch).  The cell is declined, and the runner records it as
+# skipped, if BLAS_LIB is neither, or if this image has no blas_probe-blis
+# (BLAS_BLIS=0, or a BLIS that failed to build).  It is not quietly run on
+# OpenBLAS: the runner falls back to app.yaml's binary when launch prints
+# nothing, so launch cannot be the one to refuse.
+#-------------------------------------------------------------------------------
+bindir="${BLAS_BIN_DIR:-/container/bin}"
+case "${BLAS_LIB:-openblas}" in
+    openblas) ;;
+    blis)     [ -x "${bindir}/blas_probe-blis" ] \
+                  || { echo "blas: BLAS_LIB=blis, but this image has no blas_probe-blis (see its app.yaml)"; exit 1; } ;;
+    *)        echo "blas: BLAS_LIB is openblas or blis, not '${BLAS_LIB}'"; exit 1 ;;
+esac
+exit 0

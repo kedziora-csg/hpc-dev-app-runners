@@ -189,20 +189,32 @@ int main(int argc, char **argv)
     cblas_dgemm(CblasColMajor, CblasNoTrans, CblasNoTrans, n, n, n, 1.0, a, n, b, n, 0.0, c, n);
     cblas_dgemv(CblasColMajor, CblasNoTrans, m, m, 1.0, g, m, x, 1, 0.0, y, 1);
 
+    /* The cycle counter runs only inside the timed calls, as the clock does:
+     * a rank that finishes first and spins in MPI_Barrier adds neither. */
     double t_mm = 1e30, t_mv = 1e30, t_mm_all = 0;
+    double *t_rep = malloc(sizeof(double) * reps), *t_rep_max = malloc(sizeof(double) * reps);
+    if (!t_rep || !t_rep_max) MPI_Abort(MPI_COMM_WORLD, 3);
     int cfd = cycles_open();
-    if (cfd >= 0) { ioctl(cfd, PERF_EVENT_IOC_RESET, 0); ioctl(cfd, PERF_EVENT_IOC_ENABLE, 0); }
+    if (cfd >= 0) ioctl(cfd, PERF_EVENT_IOC_RESET, 0);
     for (int r = 0; r < reps; r++) {
         MPI_Barrier(MPI_COMM_WORLD);
+        if (cfd >= 0) ioctl(cfd, PERF_EVENT_IOC_ENABLE, 0);
         double t0 = now();
         cblas_dgemm(CblasColMajor, CblasNoTrans, CblasNoTrans, n, n, n, 1.0, a, n, b, n, 0.0, c, n);
         double t = now() - t0;
+        if (cfd >= 0) ioctl(cfd, PERF_EVENT_IOC_DISABLE, 0);
+        t_rep[r] = t;
         t_mm_all += t;
         if (t < t_mm) t_mm = t;
     }
-    if (cfd >= 0) ioctl(cfd, PERF_EVENT_IOC_DISABLE, 0);
     long long cyc = cycles_read(cfd);
     if (cfd >= 0) close(cfd);
+    /* Each repetition lasts as long as its slowest rank: the others wait at
+     * the next barrier.  The node's sustained rate is all ranks' work over
+     * the sum of those. */
+    MPI_Reduce(t_rep, t_rep_max, reps, MPI_DOUBLE, MPI_MAX, 0, MPI_COMM_WORLD);
+    double t_node = 0;
+    for (int r = 0; r < reps; r++) t_node += t_rep_max[r];
     for (int r = 0; r < reps * 4; r++) {
         MPI_Barrier(MPI_COMM_WORLD);
         double t0 = now();
@@ -244,7 +256,10 @@ int main(int argc, char **argv)
         printf("DGEMM GFLOPS per rank (min): %.3f\n", all_mm[0]);
         printf("DGEMM GFLOPS total: %.3f\n", sum_mm);
         printf("DGEMM GFLOPS sustained per rank (median): %.3f\n", all_sus[size / 2]);
-        printf("DGEMM GFLOPS sustained total: %.3f\n", sum_sus);
+        printf("DGEMM GFLOPS sustained total: %.3f\n",
+               2.0 * n * (double)n * n * reps * size / t_node / 1e9);
+        printf("DGEMM GFLOPS sustained sum of ranks: %.3f\n", sum_sus);
+        printf("DGEMM seconds timed (slowest rank each repetition): %.1f\n", t_node);
         printf("DGEMM seconds timed (rank 0): %.1f\n", t_mm_all);
         if (all_ghz[0] > 0) {
             printf("DGEMM clock GHz per rank (median): %.3f\n", all_ghz[size / 2]);

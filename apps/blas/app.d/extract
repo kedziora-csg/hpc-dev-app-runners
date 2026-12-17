@@ -12,6 +12,8 @@ v="$(val 'DGEMM GFLOPS per rank (median)')"; [ -n "${v}" ] && echo "dgemm_gflops
 v="$(val 'DGEMM GFLOPS total')";             [ -n "${v}" ] && echo "dgemm_gflops_total=${v}"
 v="$(val 'DGEMM GFLOPS sustained per rank (median)')"; [ -n "${v}" ] && echo "dgemm_sustained_gflops_rank=${v}"
 v="$(val 'DGEMM GFLOPS sustained total')";   [ -n "${v}" ] && echo "dgemm_sustained_gflops_total=${v}"
+v="$(val 'DGEMM GFLOPS sustained sum of ranks')"; [ -n "${v}" ] && echo "dgemm_sustained_gflops_ranksum=${v}"
+v="$(val 'DGEMM seconds timed (slowest rank each repetition)')"; [ -n "${v}" ] && echo "dgemm_node_timed_s=${v}"
 v="$(val 'DGEMM seconds timed (rank 0)')";   [ -n "${v}" ] && echo "dgemm_timed_s=${v}"
 v="$(val 'DGEMM clock GHz per rank (median)')"; [ -n "${v}" ] && echo "dgemm_clock_ghz=${v}"
 v="$(val 'DGEMM clock GHz per rank (min)')"; [ -n "${v}" ] && echo "dgemm_clock_ghz_min=${v}"

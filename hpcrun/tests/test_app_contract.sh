@@ -234,6 +234,26 @@ run="${TMP}/blas/run"; mkdir -p "${run}"
 app_export_geometry "${run}" pureMPI 1 128 128 1
 want "blas: launch sizes DGEMM and DGEMV" "/container/bin/blas_probe 2048 8192 5" \
      "$(HPCRUN_SCALE=node app_argv)"
+want "blas: BLAS_LIB=blis launches blas_probe-blis" "/container/bin/blas_probe-blis 2048 8192 5" \
+     "$(BLAS_LIB=blis HPCRUN_SCALE=node app_argv)"
+bindir="${TMP}/blas-bin"; mkdir -p "${bindir}"
+app_prepare "${run}" >/dev/null 2>&1 \
+    && ok "blas: prepare accepts the default, OpenBLAS" \
+    || bad "blas: prepare declined the default, OpenBLAS"
+if BLAS_LIB=blis BLAS_BIN_DIR="${bindir}" app_prepare "${run}" >/dev/null 2>&1; then
+    bad "blas: prepare accepted BLAS_LIB=blis in an image without blas_probe-blis"
+else
+    ok "blas: prepare declines BLAS_LIB=blis in an image without blas_probe-blis"
+fi
+printf '#!/bin/sh\n' > "${bindir}/blas_probe-blis"; chmod +x "${bindir}/blas_probe-blis"
+BLAS_LIB=blis BLAS_BIN_DIR="${bindir}" app_prepare "${run}" >/dev/null 2>&1 \
+    && ok "blas: prepare accepts BLAS_LIB=blis where blas_probe-blis is" \
+    || bad "blas: prepare declined BLAS_LIB=blis where blas_probe-blis is"
+if BLAS_LIB=mkl app_prepare "${run}" >/dev/null 2>&1; then
+    bad "blas: prepare accepted BLAS_LIB=mkl"
+else
+    ok "blas: prepare declines a BLAS_LIB it does not know"
+fi
 cat > "${run}/app.out" <<'BLASOUT'
 blas_probe: ranks 128, dgemm order 2048, dgemv order 8192, best of 5
 BLAS library: /container/openblas/0.3.30-dynamic/lib/libopenblas.so.0

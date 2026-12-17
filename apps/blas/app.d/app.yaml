@@ -17,7 +17,9 @@ figures_of_merit:
   dgemm_gflops_rank:  {units: GFLOP/s, better: higher, note: "median rank, all ranks busy at once"}
   dgemm_gflops_total: {units: GFLOP/s, better: higher}
   dgemm_sustained_gflops_rank:  {units: GFLOP/s, better: higher, note: "all timed calls, median rank"}
-  dgemm_sustained_gflops_total: {units: GFLOP/s, better: higher}
+  dgemm_sustained_gflops_total: {units: GFLOP/s, better: higher, note: "all ranks' work over the sum of each repetition's slowest rank"}
+  dgemm_sustained_gflops_ranksum: {units: GFLOP/s, better: higher, note: "the ranks' own sustained rates, summed; above the total by the ranks' imbalance"}
+  dgemm_node_timed_s: {units: s, better: lower, note: "the timed DGEMM calls, each as long as its slowest rank"}
   dgemm_timed_s:      {units: s, better: lower, note: "rank 0's timed DGEMM calls"}
   dgemm_clock_ghz:    {units: GHz, better: higher, note: "cycles / time over the timed DGEMM calls, median rank"}
   dgemm_clock_ghz_min: {units: GHz, better: higher}
@@ -29,6 +31,10 @@ figures_of_merit:
 success_criteria:
   app_self_validates: true
 
+# apps/smoke.sh runs blas_probe, then blas_probe-blis where the image has it.
+smoke_variants:
+  - BLAS_LIB=blis
+
 notes: |
   launch prints `blas_probe N M reps`: BLAS_N (default 2048; 256 at
   HPCRUN_SCALE=smoke) for DGEMM, BLAS_M (8192; 512) for DGEMV, BLAS_REPS (5).
@@ -37,9 +43,14 @@ notes: |
   DGEMM is reported as each rank's best call (dgemm_gflops_*) and as the
   rate over all its timed calls (dgemm_sustained_*): with a large BLAS_N and
   many BLAS_REPS, the second is what the node sustains once its clock has
-  settled.  dgemm_clock_ghz is each rank's user-mode CPU cycles over those
-  calls divided by their time (perf_event_open); absent where the kernel
-  refuses the counter.
+  settled.  dgemm_sustained_gflops_total is the node's: every rank's work
+  over the time the calls took, each repetition as long as its slowest rank,
+  since the rest wait at the next barrier.  dgemm_sustained_gflops_ranksum
+  sums the ranks' own rates instead, and was the total in results before
+  2026-12-17; it is above the node's rate by the ranks' imbalance.
+  dgemm_clock_ghz is each rank's user-mode CPU cycles during those calls,
+  and only those, divided by their time (perf_event_open); absent where the
+  kernel refuses the counter.
 
   BLAS_LIB=blis runs blas_probe-blis, the same probe linked against AMD's
   BLIS (AOCL-BLAS, amdzen, single-threaded, system gcc); `core` is then the
