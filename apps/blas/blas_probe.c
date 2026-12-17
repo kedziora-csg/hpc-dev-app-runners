@@ -213,8 +213,10 @@ int main(int argc, char **argv)
      * the next barrier.  The node's sustained rate is all ranks' work over
      * the sum of those. */
     MPI_Reduce(t_rep, t_rep_max, reps, MPI_DOUBLE, MPI_MAX, 0, MPI_COMM_WORLD);
-    double t_node = 0;
-    for (int r = 0; r < reps; r++) t_node += t_rep_max[r];
+    double t_node = 0;   /* rank 0's only: t_rep_max is filled there alone */
+    if (rank == 0)
+        for (int r = 0; r < reps; r++) t_node += t_rep_max[r];
+    free(t_rep); free(t_rep_max);
     for (int r = 0; r < reps * 4; r++) {
         MPI_Barrier(MPI_COMM_WORLD);
         double t0 = now();
