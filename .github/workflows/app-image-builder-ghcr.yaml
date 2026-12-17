@@ -300,7 +300,9 @@ jobs:
           fi
           # A program the contract's smoke_variants names that this image lacks
           # (a BLAS that failed to build, say): the image is published without it.
-          grep 'variant skipped:' "smoke-logs/${TAG}.log" | while read -r line; do
+          # (The step's shell is bash -eo pipefail: a grep that finds nothing
+          # must not end it.)
+          { grep 'variant skipped:' "smoke-logs/${TAG}.log" || true; } | while read -r line; do
             echo "::warning title=${TAG}::${line#smoke: }"
           done
 
