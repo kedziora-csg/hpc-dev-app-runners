@@ -309,7 +309,8 @@ app_dst="${INSTALL_ROOT}/app.d/hpl"
 rm -rf "${app_dst}" && mkdir -p "${app_dst}"
 cp -R "${app_src}/." "${app_dst}/"
 chmod +x "${app_dst}/prepare" "${app_dst}/launch" "${app_dst}/extract"
-sed -i -e "s/@OPENBLAS_VERSION@/${OPENBLAS_VERSION:-unknown}/g" \
+sed -i -e "s/@HPL_VERSION@/${HPL_VERSION}/g" \
+       -e "s/@OPENBLAS_VERSION@/${OPENBLAS_VERSION:-unknown}/g" \
        -e "s|@OMP_BLAS_STATUS@|${omp_blas_status}|g" \
        -e "s|@BLIS_STATUS@|${blis_status}|g" "${app_dst}/app.yaml"
 app_record_flags "${app_dst}/app.yaml" "${MARCH_FLAGS}" "${OPT_FLAGS}" \

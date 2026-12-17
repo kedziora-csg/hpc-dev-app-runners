@@ -120,6 +120,11 @@
       }
     },
 
+    "smoke_variants": {
+      "type": "array",
+      "description": "Further runs for apps/smoke.sh, the app workflow's smoke test: after its run of the default program, one more for each entry, with that NAME=value set for the hooks and the run (`HPL_BLAS=omp`). For an app whose image carries more than one program, chosen by a variable, so that each is run and its result checked before the image is published. A variant the image does not have -- its prepare declines it -- is said and skipped, not failed. The runner does not read it.",
+      "items": {"type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]*=[^\\s]*$"}
+    },
     "notes": {
       "type": "string",
       "description": "Free text for whoever reads a results directory a year from now: what the numbers mean, and what would make them not mean it."

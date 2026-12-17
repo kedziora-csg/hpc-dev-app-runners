@@ -298,6 +298,11 @@ jobs:
           if grep -q 'run skipped: host software' "smoke-logs/${TAG}.log"; then
             echo "::warning title=${TAG}::smoke run skipped: the app runs host software the site installs; the first cluster job is its first run"
           fi
+          # A program the contract's smoke_variants names that this image lacks
+          # (a BLAS that failed to build, say): the image is published without it.
+          grep 'variant skipped:' "smoke-logs/${TAG}.log" | while read -r line; do
+            echo "::warning title=${TAG}::${line#smoke: }"
+          done
 
       - name: Upload logs
         if: always()

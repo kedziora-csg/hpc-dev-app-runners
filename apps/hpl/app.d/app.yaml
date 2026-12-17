@@ -1,9 +1,9 @@
-# HPL -- netlib's High-Performance Linpack 2.3 on the base image's OpenBLAS.
+# HPL -- netlib's High-Performance Linpack (2.3 by default) on the base image's OpenBLAS.
 #
 # Only the top-level scalars are read inside the job (by hpcrun/lib/app_contract.sh);
 # everything nested is for host-side tools.
 app: hpl
-version: "2.3"
+version: "@HPL_VERSION@"
 binary: /container/bin/xhpl
 primary_fom: gflops
 
@@ -20,6 +20,11 @@ figures_of_merit:
 
 success_criteria:
   app_self_validates: true
+
+# apps/smoke.sh runs xhpl, then each threaded prototype the image has.
+smoke_variants:
+  - HPL_BLAS=omp
+  - HPL_BLAS=blis
 
 notes: |
   Built on the base's OpenBLAS @OPENBLAS_VERSION@ (DYNAMIC_ARCH), which is

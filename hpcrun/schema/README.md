@@ -159,6 +159,7 @@ What an application must declare so the runner can drive it without knowing whic
 | `notes` | string |  |  | Free text for whoever reads a results directory a year from now: what the numbers mean, and what would make them not mean it. |
 | `primary_fom` | string |  |  | Which figure of merit decides a comparison. Must name a key in figures_of_merit. Read host-side by hpcrun/collect, from the app.yaml copied into the results directory. |
 | [`requires`](#apprequires) | object |  | no other keys |  |
+| `smoke_variants` | list of string |  |  | Further runs for apps/smoke.sh, the app workflow's smoke test: after its run of the default program, one more for each entry, with that NAME=value set for the hooks and the run (`HPL_BLAS=omp`). For an app whose image carries more than one program, chosen by a variable, so that each is run and its result checked before the image is published. A variant the image does not have -- its prepare declines it -- is said and skipped, not failed. The runner does not read it. |
 | [`success_criteria`](#appsuccess_criteria) | object |  | no other keys |  |
 | `version` | string |  |  | Recorded in every result row. A @PLACEHOLDER@ is substituted by build_<app>.sh at install time. |
 
