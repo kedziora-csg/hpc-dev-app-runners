@@ -287,9 +287,11 @@ jobs:
             2>&1 | tee "smoke-logs/${TAG}.log"
           # A build for an AVX-512 target on a runner without it: built and its
           # contract checked, but not run.  Said where the run's summary shows it.
-          if grep -q 'run skipped: host lacks' "smoke-logs/${TAG}.log"; then
-            echo "::warning title=${TAG}::smoke run skipped: this runner's CPU lacks the target's ISA; the first cluster job is its first run"
-          fi
+          # The warning carries smoke.sh's line, which names what the binary
+          # needs (AVX-512, SSE4a, ...) that this runner's CPU lacks.
+          { grep 'run skipped: host lacks' "smoke-logs/${TAG}.log" || true; } | head -1 | while read -r line; do
+            echo "::warning title=${TAG}::smoke ${line#smoke: *: }; the first cluster job is its first run"
+          done
           # A GPU app on a runner without a GPU, or one that runs the site's
           # install of a program no image carries: likewise.
           if grep -q 'run skipped: host has no GPU' "smoke-logs/${TAG}.log"; then

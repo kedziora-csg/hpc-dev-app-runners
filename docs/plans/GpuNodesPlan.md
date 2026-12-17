@@ -1681,6 +1681,71 @@ then `make derecho-stream derecho-hpl derecho-nvstream derecho-nvhpl`, then:
 The node count can stay at one throughout: the question is whether the path
 works and what one node gives, not scaling.
 
+**Done, 2026-12-17.** All 25 jobs exited 0 with placement `ok`, and every app
+that judges its own result passed. On one node an A100 node is about 19 times
+a CPU node at HPL and 16 times at STREAM.
+
+- **Builds.** App workflow run 50148476415 (from `main`) built the `stream`,
+  `hpl` and `nvstream`/`nvhpl` images, apart from seven whose bases have no
+  26.10 tag. The workflow's default `image_version` is 26.10, but the factory
+  publishes aocc and gcc16 only at 26.12 and the `-cuda` bases only at 26.11.
+  - Those seven were rebuilt at their bases' own versions: runs 50155706616
+    and 50155727155.
+  - The two aocc `stream` images then failed in CI with SIGILL, on an Intel
+    runner. aocc's `-fnt-store=aggressive` streams scalar stores with
+    `movntsd`, which is SSE4a, an AMD-only extension; the binaries are right
+    for Derecho.
+  - `arch_check` now treats SSE4a as it treats AVX-512: on a host without it,
+    the smoke test skips the run with a warning naming what was lacking.
+    After that, run 50162297586 built both images.
+  - `make derecho-stream derecho-hpl derecho-nvstream derecho-nvhpl` built
+    the 19 `.sif` files. The two base `-cuda` images OSU uses were current
+    (same digest as 2026-11-02).
+- **The experiments.**
+  - `derecho-osu-gpu`: the plan's `derecho` on `a100`, the two nvhpc
+    `-cuda` base images.
+  - `derecho-stream` and `derecho-hpl` on `cpu`.
+  - `derecho-nvstream` and `derecho-nvhpl` on `a100`. `derecho-nvhpl` was
+    submitted from a copy with only its one-node placement, since across
+    nodes NCCL still falls back to TCP (section 6).
+  - Jobs 8575644-70.
+
+| (median of 3) | CPU node, 2 x EPYC 7763 | A100 node, 4 x A100 | A100 / CPU |
+|---|---|---|---|
+| HPL | 3.31-3.44 TFLOP/s (netlib, OpenBLAS, 128 x 1) | 63.3-65.2 TFLOP/s (HPL-NVIDIA) | ~19 |
+| STREAM Triad | 344 GB/s (oneapi tuned or aocc, 64 threads) | 5.53 TB/s (NVIDIA STREAM) | ~16 |
+
+- **CPU HPL.** 3.42-3.44 TFLOP/s on Open MPI and 3.31-3.34 on MPICH, for
+  every compiler, as on 2026-12-14. Threaded BLAS gives 3.53 (`xhpl-omp`,
+  32 x 4, #17). The node's DGEMM ceiling is 3.9 (section 7).
+- **A100 HPL.** 65.2 TFLOP/s on Open MPI and 63.3-63.6 on MPICH. The `nccl`
+  and `mpibcast` broadcasts are within 0.5% on one node.
+- **CPU STREAM falls in three groups**, as in the 2026-12-10 sweep:
+  - oneapi's tuned kernels and aocc, both kernels: 326 GB/s on all 128 cores
+    and 344 on 64 threads (`half`);
+  - gcc14, gcc16, nvhpc, and oneapi's standard kernels: 234 and 243.
+  - The aocc MPICH image ran here for the first time, since CI had skipped
+    it, and matches aocc on Open MPI.
+- **OSU between two A100s of one node** (8 B / 4 MiB):
+
+  | | MPICH | Open MPI |
+  |---|---|---|
+  | host-buffer latency | 0.49 / 137 us | 2.53 / 735 us |
+  | device-buffer latency | 15.8 / 55.3 us | 14.9 / 57.7 us |
+  | device-buffer bandwidth, 4 MiB | 88.0 GB/s | 83.9 GB/s |
+
+  - Cray MPICH repeats step 0 (0.47 and 15.9 us) and the 88 GB/s since
+    XPMEM single copy (step 3).
+  - The host Open MPI from ncarenv/25.10 takes five times as long as MPICH
+    with host buffers, at 8 B and at 4 MiB. With device buffers the two
+    are close. 25.10's Open MPI is known to be untuned; 26.10's is better.
+- **OSU's extract records only the largest message size, always as
+  `latency_us`**, including bandwidth runs (4 MiB in MB/s). The table above is
+  read from each run's `app.out`. OSU's contract is the factory's, so the fix
+  belongs there; `hpcrun/tests/fixtures/app.d/osu/` then needs copying again.
+
+Results in `hpc-dev-app-runners-results/2026-12-step5/`.
+
 ## 5. HPL and STREAM on the GPUs: NVIDIA's HPC-Benchmarks archives
 
 *Revised 2026-10-30.* The first draft had no good GPU HPL. NVIDIA publishes
@@ -1746,8 +1811,8 @@ part of this phase's acceptance.
   `MPICH_SMP_SINGLE_COPY_MODE=NONE`, which turns off GPU IPC: with XPMEM, 88
   GB/s between two A100s (step 3, "Single copy"). The 16 us at 8 bytes stands.
   It is below the GPU IPC threshold.
-- **Across nodes** only `nvhpl` has run (2026-12-11, step 4). The two-node
-  OSU run that the earlier work did is part of step 5.
+- **Across nodes** only `nvhpl` has run (2026-12-11, step 4). Step 5 stayed
+  on one node; a two-node OSU run, as the earlier work did, is still to do.
 - **HPL-NVIDIA across nodes needs NCCL to reach Slingshot.**
   - Within a node, NCCL uses NVLink.
   - Across nodes, it needs a libfabric network plugin, aws-ofi-nccl. None of

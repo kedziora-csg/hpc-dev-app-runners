@@ -26,7 +26,8 @@
 # and launch hooks have run:
 #     run skipped: host has no GPU                 requires.gpu, and no GPU here
 #     run skipped: host software ... not here      requires.host_software
-#     run skipped: host lacks the target's ISA     an AVX-512 build, say
+#     run skipped: host lacks the target's ISA     an AVX-512 build, say, or
+#                                                  aocc's SSE4a on an Intel host
 #-------------------------------------------------------------------------------
 set -u
 app="${1:?usage: smoke.sh <app> [ranks] [threads]}"
@@ -138,9 +139,11 @@ if [ -n "${APP_BINARY:-}" ]; then
     . "${lib}/check_arch.sh" || fail "cannot source check_arch.sh"
     if ! HPCRUN_ALLOW_ARCH_MISMATCH=0 HPCRUN_TARGET_ARCH= \
             arch_check command "${APP_BINARY}" "${out}/cpu_features.txt" > "${out}/arch.txt"; then
-        grep '^cpu ' "${out}/arch.txt"
-        echo "smoke: ${app}: run skipped: host lacks the target's ISA" \
-             "(${APP_BINARY} requires what this CPU does not have)"
+        grep -E '^(cpu|note) ' "${out}/arch.txt"
+        # arch_check's own words for what the binary needs: AVX-512, SSE4a, ...
+        lacks="$(sed -n 's/^\*\*\* this binary requires \(.*\) and this host does not have it\.$/\1/p' "${out}/arch.txt")"
+        echo "smoke: ${app}: run skipped: host lacks the target's ISA:" \
+             "${APP_BINARY} requires ${lacks:-what this CPU does not have}"
         rm -rf "${out}"
         exit 0
     fi
