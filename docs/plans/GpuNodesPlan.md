@@ -1624,9 +1624,17 @@ McCalpin's own code on the CPU gives the closer comparison.
           |---|---|---|---|---|
           | gcc14 | 2.449 | 2.964 | 3.390 | 3.370 |
           | oneapi | 2.442 | 2.944 | 3.375 | **3.475** |
-          | nvhpc | 2.455 | 1.10 (1 run) | killed | killed |
+          | nvhpc, as first linked | 2.455 | 1.10 (1 run) | killed | killed |
+          | nvhpc, fixed (2026-12-16) | 2.444 | 3.017 | 3.445 | 3.279 |
 
-        - **BLIS is no faster.** Its best, 3.475 (oneapi, 8 x 16), is level
+          The fixed nvhpc row is `derecho-hpl-blas` (jobs 8564739-42, one
+          node a placement), after the link fix below; in the same jobs
+          nvhpc's OpenMP OpenBLAS gave 3.41, **3.49**, 3.45 and 3.33, and
+          every run PASSED.
+
+        - **BLIS is no faster, with any of the three compilers.** nvhpc's
+          best, 3.445 (16 x 8), is below its OpenMP OpenBLAS at 32 x 4 (3.49).
+          Its best overall, 3.475 (oneapi, 8 x 16), is level
           with the serial OpenBLAS (3.43) and below OpenBLAS with OpenMP at
           32 x 4 (3.53).
         - **Its shape is the reverse of OpenBLAS's.** One rank a core loses
@@ -1648,8 +1656,9 @@ McCalpin's own code on the CPU gives the closer comparison.
           libgomp ahead of libnvomp (`-Wl,--no-as-needed`), so one runtime
           starts and places the threads; a DGEMM on 8 cores in the nvhpc image
           went from 28.6 GFLOP/s, all threads on one CPU, to 398. nvc's
-          `-nomp` is no fix: BLIS then runs one thread. The nvhpc cells need
-          rerunning on a rebuilt image.
+          `-nomp` is no fix: BLIS then runs one thread. Rerun on the rebuilt
+          image (table above), nvhpc's BLIS is level with gcc14's and
+          oneapi's, within 2%, a run taking 750-1060 s.
         - **So the remaining gap is not the BLAS either**, at least not
           OpenBLAS against BLIS on these nodes. What is left is N, which the
           node's memory bounds, and the 7773X's cache and clock, neither of
