@@ -2,7 +2,7 @@
 # does a node limited by power do more with some cores idle, because the
 # rest run at a higher clock?  derecho-dgemm (2026-12-16, dec0373) found the
 # cores at 2.1-2.3 GHz with all 128 busy, below the 2.45 GHz base clock, and
-# 4.01 TFLOP/s at best (LibSci).  Here the same probe runs on 128, 64 and 32
+# 3.9 TFLOP/s at best (LibSci; 4.01 as first measured, summing ranks' rates).  Here the same probe runs on 128, 64 and 32
 # ranks a node, one single-threaded DGEMM each, the idle cores spread evenly
 # (cores_per_rank), so every L3 group and both sockets keep the same share of
 # busy cores.  Read dgemm_sustained_gflops_total (the node's rate) beside
