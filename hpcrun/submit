@@ -188,8 +188,10 @@ def main():
     print("cluster    : %s of site %s   (%s)"
           % (exp.cluster.name, exp.cluster.site, exp.cluster.conf))
     print("account    : %s" % (account or "<none: dry run>"))
-    print("nodes      : %d    walltime: %s    repeats: %d"
-          % (exp.defaults["nodes"], exp.defaults["walltime"], exp.defaults["repeats"]))
+    counts = sorted(set(j.nodes for j in jobs))
+    print("nodes      : %s    walltime: %s    repeats: %d"
+          % (",".join(str(n) for n in counts) if counts else exp.defaults["nodes"],
+             exp.defaults["walltime"], exp.defaults["repeats"]))
     # Printed because these are the two things most often overridden from the
     # environment, and "did that take effect?" should not need reading a
     # generated file to answer.

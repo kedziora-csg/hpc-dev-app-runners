@@ -421,6 +421,218 @@ else
     bad "nvstream: no rank output should succeed with no metrics"
 fi
 
+#-- nvhpl: prepare sizes HPL.dat from the GPUs, extract reads HPL's check ----
+echo
+app_resolve nvhpl "${LAUNCH}" "${TMP}/nvhpl" >/dev/null 2>&1
+run="${TMP}/nvhpl/run"; mkdir -p "${run}"
+app_export_geometry "${run}" gpus 1 4 4 16
+gpr_was="${HPCRUN_GPUS_PER_RANK:-}" gmem_was="${HPCRUN_GPU_MEM_MB:-}" gpn_was="${HPCRUN_GPUS_PER_NODE:-}"
+export HPCRUN_GPUS_PER_RANK=1 HPCRUN_GPU_MEM_MB=40960 HPCRUN_GPUS_PER_NODE=4
+HPCRUN_SCALE=node app_prepare "${run}" && ok "nvhpl: prepare accepts one GPU a rank" \
+                                       || bad "nvhpl: prepare declined one GPU a rank"
+want "nvhpl: N fits four 40 GB GPUs less 12 GiB each, a multiple of NB" "121856" \
+     "$(awk 'NR == 6 { print $1 }' "${run}/HPL.dat")"
+want "nvhpl: NB 1024" "1024" "$(awk 'NR == 8 { print $1 }' "${run}/HPL.dat")"
+want "nvhpl: four ranks are 2 x 2" "2 2" "$(awk 'NR == 11 { p = $1 } NR == 12 { print p, $1 }' "${run}/HPL.dat")"
+want "nvhpl: HPL.dat is HPL's 31 lines" "31" "$(wc -l < "${run}/HPL.dat")"
+app_export_geometry "${run}" gpus 2 8 4 16
+export HPCRUN_GPUS_PER_RANK=1 HPCRUN_GPU_MEM_MB=40960 HPCRUN_GPUS_PER_NODE=4
+HPCRUN_SCALE=node app_prepare "${run}"
+want "nvhpl: eight ranks are 2 x 4, P <= Q" "2 4" "$(awk 'NR == 11 { p = $1 } NR == 12 { print p, $1 }' "${run}/HPL.dat")"
+app_export_geometry "${run}" gpus 1 4 4 16
+export HPCRUN_GPUS_PER_RANK=1 HPCRUN_GPU_MEM_MB=40960 HPCRUN_GPUS_PER_NODE=4
+HPCRUN_SCALE=smoke app_prepare "${run}"
+want "nvhpl: a smoke cell is N 20480" "20480" "$(awk 'NR == 6 { print $1 }' "${run}/HPL.dat")"
+export HPCRUN_GPUS_PER_RANK=4
+if HPCRUN_SCALE=node app_prepare "${run}"; then
+    bad "nvhpl: prepare accepted a rank that sees four GPUs"
+else
+    ok "nvhpl: prepare declines a rank that does not see exactly one GPU"
+fi
+app_export_geometry "${run}" gpus 1 8 8 8
+export HPCRUN_GPUS_PER_RANK=1 HPCRUN_GPU_MEM_MB=40960 HPCRUN_GPUS_PER_NODE=4
+if HPCRUN_SCALE=node app_prepare "${run}"; then
+    bad "nvhpl: prepare accepted eight ranks on a node's four GPUs"
+else
+    ok "nvhpl: prepare declines more ranks a node than GPUs"
+fi
+app_export_geometry "${run}" gpus 1 4 4 16
+export HPCRUN_GPUS_PER_RANK=1 HPCRUN_GPU_MEM_MB=40960 HPCRUN_GPUS_PER_NODE=4
+chmod a-w "${run}/HPL.dat"
+if [ -w "${run}/HPL.dat" ]; then
+    ok "nvhpl: (running as root; the unwritable-HPL.dat check is skipped)"
+elif HPCRUN_SCALE=smoke app_prepare "${run}" >/dev/null 2>&1; then
+    bad "nvhpl: prepare succeeded without writing HPL.dat"
+else
+    ok "nvhpl: prepare declines when HPL.dat cannot be written"
+fi
+chmod u+w "${run}/HPL.dat"
+export HPCRUN_GPUS_PER_RANK="${gpr_was}" HPCRUN_GPU_MEM_MB="${gmem_was}" HPCRUN_GPUS_PER_NODE="${gpn_was}"
+want "nvhpl: launch runs xhpl through its wrapper, on the cell's HPL.dat" \
+     "${APPD}/nvhpl/run_xhpl /opt/nvidia-hpc-benchmarks/hpl-linux-x86_64/xhpl ${run}/HPL.dat" \
+     "$(app_argv)"
+
+# run_xhpl and NVSHMEM: a stand-in archive whose env script, like the mpich
+# one, forces it off, and whose xhpl prints what it was given.
+fake="${TMP}/nvhpl-archive"; mkdir -p "${fake}/hpl-linux-x86_64"
+printf 'export HPL_USE_NVSHMEM=0\n' > "${fake}/hpc-benchmarks-gpu-env.sh"
+printf '#!/bin/bash\necho "nvshmem=${HPL_USE_NVSHMEM:-unset}"\n' > "${fake}/hpl-linux-x86_64/xhpl"
+chmod +x "${fake}/hpl-linux-x86_64/xhpl"
+want "nvhpl: run_xhpl keeps an experiment's HPL_USE_NVSHMEM over the archive's" "nvshmem=1" \
+     "$(HPL_USE_NVSHMEM=1 HPCRUN_NODES=1 "${APPD}/nvhpl/run_xhpl" "${fake}/hpl-linux-x86_64/xhpl" x)"
+: > "${fake}/hpc-benchmarks-gpu-env.sh"     # the openmpi archive's: NVSHMEM on
+want "nvhpl: on one node, the archive's NVSHMEM default stands" "nvshmem=unset" \
+     "$(env -u HPL_USE_NVSHMEM HPCRUN_NODES=1 "${APPD}/nvhpl/run_xhpl" "${fake}/hpl-linux-x86_64/xhpl" x)"
+want "nvhpl: across nodes, no NVSHMEM (no InfiniBand for it)" "nvshmem=0" \
+     "$(env -u HPL_USE_NVSHMEM HPCRUN_NODES=2 "${APPD}/nvhpl/run_xhpl" "${fake}/hpl-linux-x86_64/xhpl" x)"
+
+# extract against a real run: HPL-NVIDIA 26.02.04, N 20480 on four A100s,
+# openmpi, job 8476281, 2026-12-10 (the progress lines trimmed).
+cat > "${run}/app.out" <<'HPLOUT'
+nvhpl: N 20480, NB 1024, P x Q 2 x 2
+ ... End of Testing HPL components ...
+================================================================================
+T/V                N    NB     P     Q         Time          Gflops (   per GPU)
+--------------------------------------------------------------------------------
+WC0            20480  1024     2     2         0.61       9.410e+03 ( 2.352e+03)
+HPL_pdgesv() start time Thu Dec 10 14:54:44 2026
+HPL_pdgesv() end time   Thu Dec 10 14:54:45 2026
+--------------------------------------------------------------------------------
+||Ax-b||_oo/(eps*(||A||_oo*||x||_oo+||b||_oo)*N)=   0.001070900881 ...... PASSED
+||Ax-b||_oo  . . . . . . . . . . . . . . . . . = 0.0000000023783345
+||A||_oo . . . . . . . . . . . . . . . . . . . = 5197.8424718482128810
+||x||_oo . . . . . . . . . . . . . . . . . . . = 187.9144371625064593
+||b||_oo . . . . . . . . . . . . . . . . . . . = 0.4999868329960382
+================================================================================
+Finished      1 tests with the following results:
+              1 tests completed and passed residual checks,
+              0 tests completed and failed residual checks,
+              0 tests skipped because of illegal input values.
+--------------------------------------------------------------------------------
+End of Tests.
+================================================================================
+HPLOUT
+app_extract "${run}" "${TMP}/nvhpl.kv"
+has "nvhpl: extract reports HPL's GFLOP/s, the primary figure" "${TMP}/nvhpl.kv" "gflops=9410.0"
+has "nvhpl: extract reports HPL-NVIDIA's per-GPU rate"  "${TMP}/nvhpl.kv" "gflops_per_gpu=2352.0"
+has "nvhpl: extract reports HPL's time"                 "${TMP}/nvhpl.kv" "hpl_time_s=0.61"
+has "nvhpl: extract reports the problem size"           "${TMP}/nvhpl.kv" "n=20480"
+has "nvhpl: extract reports the grid"                   "${TMP}/nvhpl.kv" "grid=2x2"
+has "nvhpl: the residual is the check's, not a norm's"  "${TMP}/nvhpl.kv" "residual=0.001070900881"
+has "nvhpl: a PASSED check is valid=true"               "${TMP}/nvhpl.kv" "valid=true"
+
+sed -i.bak 's/\.\.\.\.\.\. PASSED/...... FAILED/' "${run}/app.out"
+app_extract "${run}" "${TMP}/nvhpl-bad.kv"
+has "nvhpl: a FAILED check is valid=false" "${TMP}/nvhpl-bad.kv" "valid=false"
+
+rm -f "${run}/app.out" "${run}/app.out.bak"
+if app_extract "${run}" "${TMP}/nvhpl-empty.kv" && [ ! -s "${TMP}/nvhpl-empty.kv" ]; then
+    ok "nvhpl: no output is a missing metric, not a failed run"
+else
+    bad "nvhpl: a missing app.out should succeed with no metrics"
+fi
+
+#-- hpl: prepare sizes HPL.dat from the job's memory, extract reads HPL's check -
+echo
+app_resolve hpl "${LAUNCH}" "${TMP}/hpl" >/dev/null 2>&1
+run="${TMP}/hpl/run"; mkdir -p "${run}"
+mem_was="${TOPO_MEM_PER_NODE_MB:-}"
+TOPO_MEM_PER_NODE_MB=245760
+app_export_geometry "${run}" pureMPI 1 128 128 1
+HPCRUN_SCALE=node app_prepare "${run}" && ok "hpl: prepare accepts a node of single-thread ranks" \
+                                       || bad "hpl: prepare declined a node of ranks"
+want "hpl: N fills 0.8 of 240 GiB, a multiple of NB" "160512" "$(awk 'NR == 6 { print $1 }' "${run}/HPL.dat")"
+want "hpl: NB 192" "192" "$(awk 'NR == 8 { print $1 }' "${run}/HPL.dat")"
+want "hpl: 128 ranks are 8 x 16, P <= Q" "8 16" "$(awk 'NR == 11 { p = $1 } NR == 12 { print p, $1 }' "${run}/HPL.dat")"
+want "hpl: HPL.dat is HPL's 31 lines" "31" "$(wc -l < "${run}/HPL.dat")"
+app_export_geometry "${run}" pureMPI 2 256 128 1
+HPCRUN_SCALE=node app_prepare "${run}"
+want "hpl: two nodes' memory, and 256 ranks 16 x 16" "226944 16 16" \
+     "$(awk 'NR == 6 { n = $1 } NR == 11 { p = $1 } NR == 12 { print n, p, $1 }' "${run}/HPL.dat")"
+HPL_MEM_FRACTION=0.2 HPCRUN_SCALE=node app_prepare "${run}"
+want "hpl: HPL_MEM_FRACTION shrinks N" "113472" "$(awk 'NR == 6 { print $1 }' "${run}/HPL.dat")"
+HPL_N=10000 HPCRUN_SCALE=node app_prepare "${run}"
+want "hpl: HPL_N overrides" "10000" "$(awk 'NR == 6 { print $1 }' "${run}/HPL.dat")"
+app_export_geometry "${run}" pureMPI 1 4 4 1
+HPCRUN_SCALE=smoke app_prepare "${run}"
+want "hpl: a smoke cell is N 3840" "3840" "$(awk 'NR == 6 { print $1 }' "${run}/HPL.dat")"
+TOPO_MEM_PER_NODE_MB="${mem_was}"
+want "hpl: launch runs xhpl, which reads ./HPL.dat" "/container/bin/xhpl" "$(app_argv)"
+want "hpl: HPL_BLAS=omp launches xhpl-omp" "/container/bin/xhpl-omp" "$(HPL_BLAS=omp app_argv)"
+bindir="${TMP}/hpl-bin"; mkdir -p "${bindir}"
+if HPL_BLAS=omp HPL_BIN_DIR="${bindir}" HPCRUN_SCALE=smoke app_prepare "${run}" >/dev/null 2>&1; then
+    bad "hpl: prepare accepted HPL_BLAS=omp in an image without xhpl-omp"
+else
+    ok "hpl: prepare declines HPL_BLAS=omp in an image without xhpl-omp"
+fi
+printf '#!/bin/sh\n' > "${bindir}/xhpl-omp"; chmod +x "${bindir}/xhpl-omp"
+HPL_BLAS=omp HPL_BIN_DIR="${bindir}" HPCRUN_SCALE=smoke app_prepare "${run}" >/dev/null 2>&1 \
+    && ok "hpl: prepare accepts HPL_BLAS=omp where xhpl-omp is" \
+    || bad "hpl: prepare declined HPL_BLAS=omp where xhpl-omp is"
+want "hpl: prepare records the BLAS for extract" "omp" "$(cat "${run}/hpl.blas")"
+want "hpl: HPL_BLAS=blis launches xhpl-blis" "/container/bin/xhpl-blis" "$(HPL_BLAS=blis app_argv)"
+if HPL_BLAS=blis HPL_BIN_DIR="${bindir}" HPCRUN_SCALE=smoke app_prepare "${run}" >/dev/null 2>&1; then
+    bad "hpl: prepare accepted HPL_BLAS=blis in an image without xhpl-blis"
+else
+    ok "hpl: prepare declines HPL_BLAS=blis in an image without xhpl-blis"
+fi
+printf '#!/bin/sh\n' > "${bindir}/xhpl-blis"; chmod +x "${bindir}/xhpl-blis"
+HPL_BLAS=blis HPL_BIN_DIR="${bindir}" HPCRUN_SCALE=smoke app_prepare "${run}" >/dev/null 2>&1
+want "hpl: prepare records blis for extract" "blis" "$(cat "${run}/hpl.blas")"
+if HPL_BLAS=threads HPCRUN_SCALE=smoke app_prepare "${run}" >/dev/null 2>&1; then
+    bad "hpl: prepare accepted HPL_BLAS=threads"
+else
+    ok "hpl: prepare declines an HPL_BLAS it does not know"
+fi
+HPCRUN_SCALE=smoke app_prepare "${run}" >/dev/null 2>&1
+want "hpl: serial by default" "serial" "$(cat "${run}/hpl.blas")"
+
+# extract against a real run: netlib HPL 2.3 on the base's OpenBLAS, gcc14 +
+# mpich, 4 ranks on derecho3, the build's smoke run, 2026-12-14.
+cat > "${run}/app.out" <<'HPLOUT'
+hpl: N 3840, NB 192, P x Q 2 x 2
+================================================================================
+T/V                N    NB     P     Q               Time                 Gflops
+--------------------------------------------------------------------------------
+WR11C2R4        3840   192     2     2               0.30             1.2393e+02
+HPL_pdgesv() start time Mon Dec 14 10:38:39 2026
+
+HPL_pdgesv() end time   Mon Dec 14 10:38:39 2026
+
+--------------------------------------------------------------------------------
+||Ax-b||_oo/(eps*(||A||_oo*||x||_oo+||b||_oo)*N)=   2.42359542e-03 ...... PASSED
+================================================================================
+
+Finished      1 tests with the following results:
+              1 tests completed and passed residual checks,
+              0 tests completed and failed residual checks,
+              0 tests skipped because of illegal input values.
+--------------------------------------------------------------------------------
+
+End of Tests.
+================================================================================
+HPLOUT
+app_extract "${run}" "${TMP}/hpl.kv"
+has "hpl: extract reports HPL's GFLOP/s, the primary figure" "${TMP}/hpl.kv" "gflops=123.9"
+has "hpl: extract reports HPL's time"          "${TMP}/hpl.kv" "hpl_time_s=0.30"
+has "hpl: extract reports the problem size"    "${TMP}/hpl.kv" "n=3840"
+has "hpl: extract reports the grid"            "${TMP}/hpl.kv" "grid=2x2"
+has "hpl: extract reports the residual"        "${TMP}/hpl.kv" "residual=2.42359542e-03"
+has "hpl: a PASSED check is valid=true"        "${TMP}/hpl.kv" "valid=true"
+has "hpl: extract says which BLAS ran"         "${TMP}/hpl.kv" "blas=serial"
+
+# What icx made of HPL_dlamch at -O2 (apps/hpl/build.sh, CCNOOPT): eps 0.
+sed -i.bak 's/=   2.42359542e-03 ...... PASSED/=              inf ...... FAILED/' "${run}/app.out"
+app_extract "${run}" "${TMP}/hpl-bad.kv"
+has "hpl: a FAILED check is valid=false" "${TMP}/hpl-bad.kv" "valid=false"
+
+rm -f "${run}/app.out" "${run}/app.out.bak"
+if app_extract "${run}" "${TMP}/hpl-empty.kv" && [ ! -s "${TMP}/hpl-empty.kv" ]; then
+    ok "hpl: no output is a missing metric, not a failed run"
+else
+    bad "hpl: a missing app.out should succeed with no metrics"
+fi
+
 #-- apps/lib/flags.sh: an app's optimization flags by compiler family ---------
 echo
 . "${ROOT}/apps/lib/flags.sh"

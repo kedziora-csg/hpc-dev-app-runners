@@ -3,7 +3,8 @@
 Status: **proposed 2026-10-30. Steps 1 and 2 done, step 3 mostly done
 (2026-11-09). Step 4: `stream` on the CPU nodes done and measured
 (2026-12-08), with aocc and gcc16 added (2026-12-10); `nvstream` on the
-A100s done (2026-12-10); `nvhpl` and `hpl` next, then step 5.** Step 0 ran the same day
+A100s done (2026-12-10); `nvhpl` too (2026-12-10), and across nodes
+(2026-12-11 to 14); `hpl` on the CPU nodes (2026-12-14). Step 5 next.** Step 0 ran the same day
 on `deg0051` (job 8018411), and its results are under step 0 below. The CUDA
 path works from inside the image. Each rank's GPU must be chosen by NUMA
 domain, not by local rank. GPU-aware Cray MPICH works through the ABI shim,
@@ -1346,6 +1347,157 @@ McCalpin's own code on the CPU gives the closer comparison.
     check (`valid=`).
   - **No AVX-512.** Checked 2026-10-30: neither binary names a `%zmm` register,
     and `xhpl` is AVX2 code, so both run on Milan.
+  - **Done, 2026-12-10.** As designed, with these specifics:
+    - **Contract-only**, like `nvstream`: `leap-nvhpc-{mpich,openmpi}-cuda-nvhpl`
+      on the 26.11 `-cuda` bases (app workflow run 48657907712), binding the
+      same `host_software: nvidia_hpc_benchmarks`. No runner change.
+    - **N is not 0.9 of the memory.** At 0.85, N = 134144, HPL-NVIDIA
+      reported 38.2 GiB of buffers a GPU (33.5 GiB of matrix, the rest its
+      workspace) beside 2.6 GiB of system use under mpich and 4.5 GiB under
+      Open MPI: the mpich run fit, at 64.65 TFLOP/s, and the Open MPI one
+      ran out of memory in `cudaMalloc`. `prepare` now keeps 12 GiB of
+      each GPU back (`NVHPL_GPU_RESERVE_MB`) and fills the rest: N =
+      121856 on four 40 GB A100s, 35-37 GiB used. The same rule gives
+      190464 for four 80 GB GPUs, the N of NVIDIA's own `HPL-4GPUs.dat`.
+      NB 1024, P x Q as square as the rank count divides, P <= Q. At
+      `smoke`, N = 20480. `NVHPL_N` overrides.
+    - **The launch**: `run_xhpl` sources the archive's
+      `hpc-benchmarks-gpu-env.sh`, so NCCL and NVSHMEM come from the
+      archive's `lib/` and each MPI family gets NVIDIA's settings (the Cray
+      ones for mpich), and sets what `hpl.sh` would. NCCL from the
+      `nvhpc/26.1` module (D9) is not used: step 0 found the two equal, and
+      the pin would move the CPU nodes' nvhpc cells. It stays the way to one
+      NCCL for every GPU app, once that pin is made.
+    - **`extract`** reads the `WC` result line, HPL-NVIDIA's per-GPU rate
+      in parentheses, and the residual check; the norms printed after the
+      check begin with `||Ax-b||_oo` too, and are not it.
+    - **The sweep** (`derecho-nvhpl`, jobs 8476627-28, 1 node, 4 ranks x 16
+      cores, one a GPU on its NUMA domain; 6 runs, all PASSED, every
+      placement ok), median of 3:
+
+      | image | TFLOP/s | a GPU | HPL time | N | residual |
+      |---|---|---|---|---|---|
+      | nvhpc + mpich, `-cuda` | **63.27** | 15.82 | 19.07 s | 121856 | 2.9e-4 |
+      | nvhpc + openmpi, `-cuda` | **65.04** | 16.26 | 18.55 s | 121856 | 2.9e-4 |
+
+      81-83% of four A100s' 19.5 TFLOP/s FP64 tensor peak, against step 0's
+      53.7 at N = 100352. Each image's three runs agree within 0.2%, and
+      the development runs (jobs 8476331-32) gave the same, so Open MPI's
+      2.8% lead is real. Unlike `stream_test`, the two archives' `xhpl`
+      differ (sha256 `cfa61717...` mpich, `3e16dd09...` openmpi), as do the
+      host MPIs; which one makes the difference is not known.
+      Results in `/glade/derecho/scratch/kedziora/hpc-dev-app-runners-results/2026-12-nvhpl/`.
+    - **Across nodes (2026-12-11).** The same four GPUs and N = 121856, as
+      1 node x 4, 2 nodes x 2 and 4 nodes x 1 ranks (`placement.nodes`,
+      `derecho-nvhpl.yaml`), with four network setups. The two plugin setups
+      ran from scratchpad experiments, because they name the 26.10 test
+      stack's scratch paths (`use_modules`):
+      - NCCL over TCP sockets (`HPL_P2P_AS_BCAST=1`, the archive's NCCL
+        2.29.2, no plugin);
+      - the broadcast over host MPI (`HPL_P2P_AS_BCAST=3`);
+      - the plugin with the archive's NCCL (26.10's `aws-ofi-nccl/1.19.0`
+        through `NCCL_NET_PLUGIN`, `NCCL_NET_GDR_LEVEL=PHB`);
+      - the plugin with 26.10's `nccl/2.29.7-1` (`NCCL_PATH`, which the
+        archive's env script honours).
+
+      TFLOP/s, median of 3; every completed run PASSED, and repeats agree
+      within 1%:
+
+      | setup | mpich 1 | mpich 2 | mpich 4 | openmpi 1 | openmpi 2 | openmpi 4 |
+      |---|---|---|---|---|---|---|
+      | one node, NVSHMEM off | 63.4 | | | 61.1 | | |
+      | one node, NVSHMEM on | segfaults | | | **64.6** | | |
+      | NCCL over TCP sockets | | 57.3 | 20.5 | | 54.2 | 16.3 |
+      | broadcast over MPI | | 56.8 | 20.3 | | 54.1 | 16.4 |
+      | plugin, NCCL 2.29.2 | | **63.9** | **61.0** | | 61.1 | 57.5 |
+      | plugin, NCCL 2.29.7 | | 63.4 | 60.8 | | 61.1 | 57.5 |
+
+      (Open MPI's plugin rows are with the lnx settings below; with
+      `FI_PROVIDER=cxi` instead, 60.7-60.8 and 57.8.)
+      - **The plugin is what makes more than one node pay.** Over sockets,
+        four nodes give a third of one node; with the plugin, 96% (mpich)
+        and 94% (Open MPI). NCCL's log shows "Loaded net plugin Libfabric",
+        provider `cxi`, and every channel between nodes `GDRDMA`, each rank
+        on the NIC beside its GPU (`NET/Libfabric/0` and `/1`). The NCCL
+        version changes nothing.
+      - **The broadcast over MPI doesn't help:** the row swaps still go
+        through NCCL, over sockets.
+      - **Under the `openmpi` module the plugin finds no provider** ("No
+        eligible providers") and NCCL quietly uses sockets: the module's
+        `FI_PROVIDER=cxi+shm:lnx` matches no provider (the bare-metal OSU
+        study, `/glade/derecho/scratch/kedziora/runs/osu-baremetal-2026-10-22/`,
+        finding 3). `FI_PROVIDER=cxi`, or the study's
+        `FI_PROVIDER=lnx,cxi,shm`, `FI_LNX_PROV_LINKS=cxi+shm`,
+        `OMPI_MCA_mtl_ofi_provider_include=lnx`, `OMPI_MCA_mtl_ofi_av=table`
+        and `OMPI_MCA_btl_tcp_if_include=hsn0`, fixes it; the two are within
+        0.7%. `NCCL_NET=Libfabric` (the 1.19 plugin's name, not "AWS
+        Libfabric") makes a missing plugin fail rather than fall back.
+      - **NVSHMEM must be off between nodes.** The openmpi archive leaves it
+        on, with an InfiniBand remote transport, and every 2- and 4-node run
+        failed at its init ("Peer GPU 0 is not accessible"). `run_xhpl` now
+        sets `HPL_USE_NVSHMEM=0` when `HPCRUN_NODES > 1`, unless the
+        experiment sets it. The mpich archive turns it off itself, and
+        forcing it on segfaults rank 0.
+      - **NVSHMEM is Open MPI's lead on one node:** 64.6 with it, 61.1
+        without. With it off, Open MPI trails mpich by 4-5% at every node
+        count.
+      - **Settings reported to work well at NERSC add nothing (2026-12-14,
+        jobs 8519234-37).** The set: `FI_CXI_RDZV_GET_MIN=0`,
+        `FI_CXI_SAFE_DEVMEM_COPY_THRESHOLD=16777216`,
+        `FI_CXI_DISABLE_HOST_REGISTER=1`, `NCCL_CROSS_NIC=1`,
+        `NCCL_SOCKET_IFNAME=hsn`, `NCCL_NET_GDR_LEVEL=PHB` and
+        `FI_MR_CACHE_MONITOR` unset. `NCCL_NET` was `Libfabric`; NERSC's is
+        "AWS Libfabric", an older plugin's name. Open MPI kept the lnx settings.
+
+        | TFLOP/s, median of 3 | mpich 2 | mpich 4 | openmpi 2 | openmpi 4 |
+        |---|---|---|---|---|
+        | the plugin setup above | 63.9 | 61.0 | 61.1 | 57.5 |
+        | the NERSC set | 63.6 | 60.5 | 61.0 | 56.8 |
+        | the plugin setup + the two `FI_CXI_*` only | 63.6 | 60.5 | 61.0 | 56.9 (2 runs) |
+
+        The two new rows agree within 0.2%. Both are 0.2-1.2% under the
+        first, probably other nodes rather than the settings. Every run went
+        through the plugin with GPUDirect RDMA. `NCCL_CROSS_NIC=1` opened more
+        channels on 2 nodes (63-64 against 56), on the same two NICs. The
+        4-node Open MPI job ran out of its 20 minutes in its last run.
+      - **Cray MPICH's GPU path for the broadcast is no faster than NCCL
+        (2026-12-14, jobs 8520129-31, mpich).** HPL-NVIDIA has no NCCL-free
+        mode. Its `TUNING` and the variables built into `xhpl` offer the
+        panel broadcast over CUDA-aware MPI (`HPL_P2P_AS_BCAST=2`), but the
+        row swaps stay on NCCL or NVSHMEM. The MPI side was set as the
+        bare-metal OSU study recommends (findings 5, 7, 9, 22):
+        - `MPICH_GPU_SUPPORT_ENABLED=1` and `MPICH_GPU_IPC_THRESHOLD=512`;
+        - GTL and XPMEM, which the launcher already preloads;
+        - GDRCopy, the site's `gdrcopy/2.5.1` `libgdrapi.so.2` through
+          `APPTAINERENV_LD_PRELOAD`.
+
+        MPICH reported its GPU support and IPC on, and XPMEM within a node.
+        Each job ran the four setups on the same nodes. TFLOP/s, median of 3,
+        all PASSED:
+
+        | broadcast | row swaps | 1 node | 2 nodes | 4 nodes |
+        |---|---|---|---|---|
+        | NCCL (control) | NCCL, plugin | **63.6** | **63.1** | **59.8** |
+        | GPU-aware MPICH + GDRCopy | NCCL, plugin | 60.9 | 60.2 | 59.6 |
+        | GPU-aware MPICH, no GDRCopy | NCCL, plugin | 60.9 | 60.2 | 59.7 |
+        | GPU-aware MPICH + GDRCopy | NCCL, TCP sockets | 60.9 | 54.3 | 20.1 |
+
+        - MPICH's broadcast is 4.3-4.6% slower on 1 and 2 nodes, where some
+          of it crosses NVLink, and level on 4, where every broadcast
+          crosses Slingshot. That matches the study, where MPICH and NCCL
+          are close at the megabyte sizes HPL broadcasts.
+        - GDRCopy changes nothing; it helps messages of hundreds of bytes.
+        - Without the plugin, MPICH doesn't rescue the TCP case: the row
+          swaps set the pace.
+        - So `nvhpl` keeps `HPL_P2P_AS_BCAST=1`. The study's MPICH settings
+          are for apps that pass GPU buffers to MPI themselves.
+        - The control gave 59.8 on 4 nodes here, against 61.0 in earlier
+          jobs: other nodes. Compare each row with its own job's control.
+      - Results in `.../2026-12-nvhpl/` (`derecho-nvhpl-nodes`,
+        `derecho-nvhpl-ofi`, `derecho-nvhpl-ofi-nccl2297`, `openmpi-nodes`,
+        `openmpi-ofi-cxi`, `openmpi-ofi-lnx`, `nvshmem-1node`, `nersc-mpich`,
+        `nersc-openmpi`, `mpich-gpumpi`), every run and the tables in
+        `nvhpl-across-nodes.xlsx`.
 - **`hpl` (CPU nodes): netlib HPL 2.3 on the base's OpenBLAS** (CBLAS; serial, so one rank
   a core), CPU nodes only to begin with.
   - `prepare` writes `HPL.dat`: N from `HPCRUN_MEM_PER_NODE_MB` and the node
@@ -1355,6 +1507,165 @@ McCalpin's own code on the CPU gives the closer comparison.
   - HPL's time is spent in DGEMM, which OpenBLAS dispatches at run time, so this
     is not the "first compute-bound app" that 5b wanted for measuring an app's
     own tuned loops.
+  - **Done, 2026-12-14.** As designed, with these specifics:
+    - **MPI only**, one rank a core: the base's OpenBLAS (0.3.30,
+      `DYNAMIC_ARCH`) is single-threaded. CBLAS through `HPL_CALL_CBLAS`,
+      HPL's own `Make.<arch>` (not its autoconf), OpenBLAS in the rpath.
+      `leap-{oneapi,gcc14,nvhpc}-{mpich,openmpi}-hpl-znver3`, app workflow
+      run 49352112012. aocc and gcc16 are excluded, as for `hpcg`.
+    - **`HPL_dlamch.c` at `-O0`.** HPL builds it with `CCNOOPT`, no `-O`
+      flag, which gcc takes as `-O0` and icx as `-O2`. Under icx, eps came
+      out 0, every residual `inf`, every check FAILED. `build.sh` says
+      `-O0`. `-fp-model=precise` alone did not fix it.
+    - **`prepare`**: N fills `HPL_MEM_FRACTION` (0.8) of the job's memory,
+      `HPCRUN_MEM_PER_NODE_MB` x the node count, as N^2 doubles: 157056 on
+      a CPU node's 230 GiB. NB 192 (`HPL_NB`), P x Q as square as the rank
+      count divides, P <= Q (8 x 16), row-major. `HPL_N` overrides N.
+      Each run takes about 13 minutes.
+    - **The sweep** (`derecho-hpl`, jobs 8521745-50, 1 node, 128 ranks x 1
+      core; 18 runs, all PASSED, every placement ok), median of 3:
+
+      | image | TFLOP/s | HPL time | spread |
+      |---|---|---|---|
+      | gcc14 + openmpi | **3.433** | 752 s | 0.6% |
+      | oneapi + openmpi | 3.428 | 753 s | 0.5% |
+      | nvhpc + openmpi | 3.425 | 754 s | 0.2% |
+      | oneapi + mpich | 3.366 | 767 s | 0.5% |
+      | nvhpc + mpich | 3.302 | 782 s | 1.0% |
+      | gcc14 + mpich | 3.292 | 785 s | 1.0% |
+
+      - **The MPI decides, not the compiler.** The three Open MPI images
+        are within 0.3% of each other and 2-4% ahead of the MPICH ones
+        (Cray MPICH through the ABI shim). Within an MPI the compilers
+        differ by 2% at most: DGEMM is OpenBLAS's, the same in every image.
+      - 68% of the node's 5.02 TFLOP/s FP64 peak at the 2.45 GHz base clock
+        (128 cores x 16 flops a cycle with AVX2 FMA).
+    - **Against the A100 node** (`nvhpl`, one node, the same N-from-memory
+      rule): 63.4 TFLOP/s with mpich, 64.6 with Open MPI and NVSHMEM, so
+      one A100 node does HPL 18.5-18.8 times as fast as one CPU node.
+      Results in `/glade/derecho/scratch/kedziora/hpc-dev-app-runners-results/2026-12-hpl/`,
+      and on the `hpl` sheet of `2026-12-nvhpl/nvhpl-across-nodes.xlsx`.
+    - **Tuning (2026-12-14).** Published runs reach 3.9-4.25 TFLOP/s on a
+      node of two 64-core Milan-X 7773X, with ranks x threads on a threaded
+      BLAS. Stockholm's README: 4.246 at N 351680 (about 1 TB of matrix), NB
+      224, 4 x 8 ranks x 4 threads. HPC Systems' report (netlib HPL 2.3, AOCC,
+      AOCL 4.0, Open MPI): 3.92 at N 140000, rising to 4.14 at 220000. Two
+      things were tried, each against the 3.433 above.
+      - **NB and N** (`hpl-sweep`, jobs 8524110-15, gcc14 + Open MPI, 128 x 1;
+        18 runs, all PASSED), median of 3, TFLOP/s:
+
+        | NB | N from 0.8 of memory | from 0.9 |
+        |---|---|---|
+        | 192 | 3.421 | 3.413 |
+        | 224 | 3.429 | **3.462** |
+        | 232 | 3.444 | 3.452 |
+
+        At most 1%. NB and N are not the gap.
+      - **An OpenMP OpenBLAS built with each image's own compiler.** The
+        base's OpenBLAS is single-threaded and built with the system gcc
+        (the factory's choice: a serial library has no runtime to clash).
+        A threaded one built the same way would put gcc's OpenMP runtime
+        into icx and nvc apps beside their own, and a pthreads one would
+        ignore `OMP_PROC_BIND` and start threads inside an app's parallel
+        regions. So `apps/hpl/build.sh` builds OpenBLAS 0.3.30 again with
+        `USE_OPENMP=1`, with the image's compiler, as `libopenblas_omp`,
+        and links `xhpl-omp` to it; `HPL_BLAS=omp` runs it (a `launch`
+        hook; `prepare` declines the cell where the image has none).
+        - **Every compiler builds it**, gcc, icx (with
+          `-fp-model=precise`) and nvc, the base's flags otherwise
+          (`DYNAMIC_ARCH`, `TARGET=GENERIC`, BLAS and CBLAS), in about
+          3 minutes on 40 cores. Each library needs only its own
+          compiler's runtime: `libgomp`, `libiomp5`, `libnvomp`.
+        - In the gcc14 image the loader finds the system's `libgomp`
+          (`/usr/lib64`), not gcc 14's; one runtime either way, but an
+          rpath would make it the compiler's own.
+        - `hpl-ompblas`, jobs 8524878-89, the Open MPI images, NB 192, N from
+          0.8 of memory; 24 runs, all PASSED, every placement ok. Median of
+          2, TFLOP/s:
+
+          | compiler | 128 x 1 | 32 x 4 | 16 x 8 | 8 x 16 | serial `xhpl`, 128 x 1 | best against serial |
+          |---|---|---|---|---|---|---|
+          | gcc14 | 3.431 | **3.530** | 3.421 | 3.408 | 3.433 | +2.8% |
+          | oneapi | 3.422 | 3.456 | 3.378 | 3.354 | 3.428 | +0.8% |
+          | nvhpc | 3.429 | 3.497 | 3.404 | 3.330 | 3.425 | +2.1% |
+
+        - **32 x 4 is best, by 1-3%**, for every compiler. At 128 x 1 the
+          threaded library costs nothing (within 0.1% of serial). Wider ranks
+          lose again, with more spread (up to 4%): netlib HPL's panel
+          factorization is one thread a rank, and it is on the critical path.
+        - **So the gap to 3.9-4.25 is mostly not the BLAS's threading.**
+          Part of it is N: a CPU node's 230 GiB holds N 157000, while
+          Stockholm's 4.25 used N 351680, and HPC Systems' rate rose 6% from
+          N 140000 to 220000. At a like N (their 3.92 at 140000), the gap is
+          about 11%. Their 7773X has a lower base clock (2.2 GHz against 2.45)
+          but 3x the L3, and they ran AOCL's BLIS, not OpenBLAS. HPC Systems
+          ran netlib HPL 2.3 too, so the BLAS and the cache were the likely
+          remainder; BLIS was tried next, and is not it (below).
+        - **For the factory:** building a threaded OpenBLAS with each image's
+          compiler is feasible, and the design this prototype argues for; for
+          HPL alone it is worth 1-3%. It belongs in the factory if an OpenMP
+          app that calls BLAS needs it, not for HPL.
+      - **AMD's BLIS** (AOCL-BLAS 6.0.0, the latest, 2026-11-11), the BLAS of
+        the published Zen runs. `build.sh` builds it (`amdzen`: kernels for
+        every Zen, picked from CPUID at load; OpenMP; CBLAS) and links
+        `xhpl-blis`; `HPL_BLAS=blis` runs it.
+        - BLIS's configure knows gcc and icx (as clang) but not nvc, so the
+          nvhpc images build it with the system gcc 14. Its libgomp is then
+          loaded beside the libnvomp that nvc links into every program. As
+          first built, libnvomp came first and answered BLIS's calls
+          (`LD_DEBUG=bindings`), but libgomp still started up, and that broke
+          the nvhpc runs (below); `xhpl-blis` now links libgomp first.
+        - Builds in about 45 s; it picks its `zen3` kernels on Milan
+          (`BLIS_ARCH_DEBUG=1`).
+        - `hpl-blis`, jobs 8529452-64, the same cells as `hpl-ompblas`. Median
+          of 2, TFLOP/s, all PASSED:
+
+          | compiler | 128 x 1 | 32 x 4 | 16 x 8 | 8 x 16 |
+          |---|---|---|---|---|
+          | gcc14 | 2.449 | 2.964 | 3.390 | 3.370 |
+          | oneapi | 2.442 | 2.944 | 3.375 | **3.475** |
+          | nvhpc, as first linked | 2.455 | 1.10 (1 run) | killed | killed |
+          | nvhpc, fixed (2026-12-16) | 2.444 | 3.017 | 3.445 | 3.279 |
+
+          The fixed nvhpc row is `derecho-hpl-blas` (jobs 8564739-42, one
+          node a placement), after the link fix below; in the same jobs
+          nvhpc's OpenMP OpenBLAS gave 3.41, **3.49**, 3.45 and 3.33, and
+          every run PASSED.
+
+        - **BLIS is no faster, with any of the three compilers.** nvhpc's
+          best, 3.445 (16 x 8), is below its OpenMP OpenBLAS at 32 x 4 (3.49).
+          Its best overall, 3.475 (oneapi, 8 x 16), is level
+          with the serial OpenBLAS (3.43) and below OpenBLAS with OpenMP at
+          32 x 4 (3.53).
+        - **Its shape is the reverse of OpenBLAS's.** One rank a core loses
+          29% (2.45), and it does best with 8 or 16 threads a rank, the one
+          rank per L3 or per NUMA domain AMD's guides recommend for BLIS.
+          On one core alone the two libraries are level (49 GFLOP/s each,
+          N 8000, one rank, on a login node), so the loss at 128 x 1 is in
+          128 copies side by side, presumably in the shared L3. Not measured.
+        - **The nvhpc row is a link error, not a measurement.** 32 x 4's first
+          run took 2373 s against 800-1100; its second, and the first runs of
+          16 x 8 and 8 x 16, did not finish within the 1-hour walltime. The
+          cause (job 8548850, 2026-12-15, 16 x 8 at N 60000): libgomp, loaded
+          for BLIS, starts up and pins the main thread to its first core; the
+          worker threads, started through libnvomp, inherit that one core, so
+          a rank's threads shared one core, under Open MPI's binding and under
+          PALS's `--cpu-bind depth -d 8` alike. With libgomp preloaded the same
+          binary gave 3.01 TFLOP/s, level with gcc14's BLIS (3.00) and nvhpc's
+          OpenMP OpenBLAS (3.00). Fixed 2026-12-16: `build.sh` links gcc's
+          libgomp ahead of libnvomp (`-Wl,--no-as-needed`), so one runtime
+          starts and places the threads; a DGEMM on 8 cores in the nvhpc image
+          went from 28.6 GFLOP/s, all threads on one CPU, to 398. nvc's
+          `-nomp` is no fix: BLIS then runs one thread. Rerun on the rebuilt
+          image (table above), nvhpc's BLIS is level with gcc14's and
+          oneapi's, within 2%, a run taking 750-1060 s.
+        - **So the remaining gap is not the BLAS either**, at least not
+          OpenBLAS against BLIS on these nodes. What is left is N, which the
+          node's memory bounds, and the 7773X's cache and clock, neither of
+          which a container changes.
+      - Results in `.../2026-12-hpl/` (`hpl-sweep`, `hpl-ompblas`, `hpl-blis`),
+        and on the `hpl tuning (CPU node)` sheet of
+        `2026-12-nvhpl/nvhpl-across-nodes.xlsx`.
 
 ### Step 5 -- builds and acceptance
 
@@ -1435,8 +1746,8 @@ part of this phase's acceptance.
   `MPICH_SMP_SINGLE_COPY_MODE=NONE`, which turns off GPU IPC: with XPMEM, 88
   GB/s between two A100s (step 3, "Single copy"). The 16 us at 8 bytes stands.
   It is below the GPU IPC threshold.
-- **Across nodes** nothing GPU-related has been run. The two-node OSU run that
-  the earlier work did is part of step 5.
+- **Across nodes** only `nvhpl` has run (2026-12-11, step 4). The two-node
+  OSU run that the earlier work did is part of step 5.
 - **HPL-NVIDIA across nodes needs NCCL to reach Slingshot.**
   - Within a node, NCCL uses NVLink.
   - Across nodes, it needs a libfabric network plugin, aws-ofi-nccl. None of
@@ -1445,12 +1756,18 @@ part of this phase's acceptance.
     - Derecho's 25.10 module tree (`module spider nccl` and `aws-ofi-nccl` find
       nothing);
     - `nvhpc/26.1`, whose plugins are InfiniBand ones (D9).
-  - Without it NCCL falls back to TCP sockets. Until then a multi-node `nvhpl`
-    cell uses host MPI for its broadcast (`HPL_P2P_AS_BCAST=3`), or stays on
-    one node.
+  - Without it NCCL falls back to TCP sockets: on four nodes, 20.5 TFLOP/s
+    against 63.4 on one (measured 2026-12-11, step 4's `nvhpl` entry). Host
+    MPI for the broadcast (`HPL_P2P_AS_BCAST=3`) doesn't help. Until then a
+    multi-node `nvhpl` cell stays on one node.
   - The fix is a site build of aws-ofi-nccl against Derecho's libfabric, as a
     module or in a Spack downstream. It is declared as one more
     `host_software` entry and found through `NCCL_NET_PLUGIN`.
+    - The 26.10 test stack has one, `aws-ofi-nccl/1.19.0`: with it four
+      nodes give 61.0 TFLOP/s. Declare it when the site publishes 26.10,
+      with `NCCL_NET=Libfabric` and `NCCL_NET_GDR_LEVEL=PHB`, and for the
+      openmpi image the lnx settings (the `openmpi` module's
+      `FI_PROVIDER` hides `cxi` from the plugin).
 - ~~**Six copies of a contract-only image.**~~ Settled by D9: the GPU node type
   builds nvhpc images only, two per app.
 - **The nvhpc pin moves the CPU nodes too** (D9). `nvhpc/26.1` instead of the

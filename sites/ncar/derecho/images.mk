@@ -38,6 +38,14 @@ derecho_hpcg_images := leap-oneapi-mpich-hpcg-znver3.sif \
     leap-oneapi-openmpi-hpcg-znver3.sif \
     leap-gcc14-openmpi-hpcg-znver3.sif \
     leap-nvhpc-openmpi-hpcg-znver3.sif
+derecho_hpl_images := leap-oneapi-mpich-hpl-znver3.sif \
+    leap-gcc14-mpich-hpl-znver3.sif \
+    leap-nvhpc-mpich-hpl-znver3.sif \
+    leap-oneapi-openmpi-hpl-znver3.sif \
+    leap-gcc14-openmpi-hpl-znver3.sif \
+    leap-nvhpc-openmpi-hpl-znver3.sif
+derecho_nvhpl_images := leap-nvhpc-mpich-cuda-nvhpl.sif \
+    leap-nvhpc-openmpi-cuda-nvhpl.sif
 derecho_nvstream_images := leap-nvhpc-mpich-cuda-nvstream.sif \
     leap-nvhpc-openmpi-cuda-nvstream.sif
 derecho_stream_images := leap-oneapi-mpich-stream-znver3.sif \
@@ -49,8 +57,8 @@ derecho_stream_images := leap-oneapi-mpich-stream-znver3.sif \
     leap-gcc14-openmpi-stream-znver3.sif \
     leap-nvhpc-openmpi-stream-znver3.sif \
     leap-aocc-openmpi-stream-znver3.sif
-cluster_images += $(derecho_images) $(derecho_blas_images) $(derecho_heffte_images) $(derecho_hpcg_images) $(derecho_nvstream_images) $(derecho_stream_images)
-app_images += $(derecho_blas_images) $(derecho_heffte_images) $(derecho_hpcg_images) $(derecho_nvstream_images) $(derecho_stream_images)
+cluster_images += $(derecho_images) $(derecho_blas_images) $(derecho_heffte_images) $(derecho_hpcg_images) $(derecho_hpl_images) $(derecho_nvhpl_images) $(derecho_nvstream_images) $(derecho_stream_images)
+app_images += $(derecho_blas_images) $(derecho_heffte_images) $(derecho_hpcg_images) $(derecho_hpl_images) $(derecho_nvhpl_images) $(derecho_nvstream_images) $(derecho_stream_images)
 
 derecho: $(derecho_images)
 echo-derecho:
@@ -64,10 +72,16 @@ echo-derecho-heffte:
 derecho-hpcg: $(derecho_hpcg_images)
 echo-derecho-hpcg:
 	@echo "$(derecho_hpcg_images)"
+derecho-hpl: $(derecho_hpl_images)
+echo-derecho-hpl:
+	@echo "$(derecho_hpl_images)"
+derecho-nvhpl: $(derecho_nvhpl_images)
+echo-derecho-nvhpl:
+	@echo "$(derecho_nvhpl_images)"
 derecho-nvstream: $(derecho_nvstream_images)
 echo-derecho-nvstream:
 	@echo "$(derecho_nvstream_images)"
 derecho-stream: $(derecho_stream_images)
 echo-derecho-stream:
 	@echo "$(derecho_stream_images)"
-.PHONY: derecho derecho-blas derecho-heffte derecho-hpcg derecho-nvstream derecho-stream echo-derecho echo-derecho-blas echo-derecho-heffte echo-derecho-hpcg echo-derecho-nvstream echo-derecho-stream
+.PHONY: derecho derecho-blas derecho-heffte derecho-hpcg derecho-hpl derecho-nvhpl derecho-nvstream derecho-stream echo-derecho echo-derecho-blas echo-derecho-heffte echo-derecho-hpcg echo-derecho-hpl echo-derecho-nvhpl echo-derecho-nvstream echo-derecho-stream

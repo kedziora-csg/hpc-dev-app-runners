@@ -90,7 +90,9 @@ argument-parsing exercise.
      against a stub launcher, so `prepare` and `extract` are exercised as
      themselves.
    - once built, `apps/smoke.sh <name>` inside the image runs one tiny cell
-     through the same hooks; the app workflow does exactly this.
+     through the same hooks; the app workflow does exactly this. An image with more
+     than one program, chosen by a variable, lists them in `app.yaml`'s
+     `smoke_variants` (`HPL_BLAS=omp`), and each gets a cell of its own.
 5. Add it to `apps:` in a cluster's `images:` block, run `hpcrun/sitegen
    --write`, and dispatch `app-image-builder-ghcr.yaml` for that cluster.
 6. Sweep it: name it in a `hpcrun/experiments/*.yaml` and run

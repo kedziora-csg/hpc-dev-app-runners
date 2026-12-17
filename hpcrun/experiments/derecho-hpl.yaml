@@ -1,0 +1,36 @@
+# netlib HPL 2.3 on Derecho's CPU nodes, one node, by toolchain.  The CPU side
+# of the node-type comparison in GpuNodesPlan.md, step 4; derecho-nvhpl is the
+# GPU side.
+#
+#     ../validate derecho-hpl
+#     ../submit   derecho-hpl --account <PROJECT>
+#
+# MPI only, one rank a core: the base's OpenBLAS is single-threaded.  N fills
+# 0.8 of the node's memory (apps/hpl/app.d/prepare), about 157,000 on a
+# 230 GiB node, which takes 10-15 minutes a run.  Set HPL_MEM_FRACTION in a
+# variant for shorter runs.  DGEMM is OpenBLAS's, picked from CPUID at run
+# time, so the six images differ mostly in their MPI, not their compiler.
+schema: 2
+cluster: derecho
+
+defaults:
+  nodes: 1
+  walltime: "01:00:00"
+  repeats: 3
+  scale: node
+
+images:
+  set: derecho-hpl
+
+apps:
+  - name: hpl
+
+placements:
+  - {name: pureMPI, ranks_per_node: 128, threads: 1}    # one core per rank
+
+omp_variants:
+  - {name: percore, OMP_PROC_BIND: close, OMP_PLACES: cores}
+
+sweep:
+  matrix:  [images, apps, placements, omp_variants]
+  per_job: [placements, omp_variants]

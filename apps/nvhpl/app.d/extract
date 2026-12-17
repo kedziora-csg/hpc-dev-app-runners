@@ -1,0 +1,38 @@
+#!/bin/bash
+#-------------------------------------------------------------------------------
+# nvhpl/extract <rundir> -- print `key=value` for this cell, from app.out.
+#
+# HPL's result line, after its `T/V  N  NB  P  Q  Time  Gflops` header:
+#     WC0            20480  1024     2     2         0.61       9.410e+03 ( 2.352e+03)
+# HPL-NVIDIA adds the per-GPU rate in parentheses.  Then its residual check:
+#     ||Ax-b||_oo/(eps*(||A||_oo*||x||_oo+||b||_oo)*N)=   0.001070900881 ...... PASSED
+# followed by the norms (`||Ax-b||_oo  . . . = ...`), which are not the check.
+# valid=true when there is a result and every check PASSED.  No result line is
+# a missing metric, not a failed run.
+#-------------------------------------------------------------------------------
+rundir="${1:-${HPCRUN_RUNDIR:-.}}"
+out="${rundir}/app.out"
+[ -r "${out}" ] || exit 0
+
+awk '
+    $1 ~ /^W[RC]/ && NF >= 7 && $2 ~ /^[0-9]+$/ {
+        n = $2; nb = $3; p = $4; q = $5; t = $6; g = $7
+        pg = ""
+        if (NF >= 8) { pg = $0; sub(/.*\(/, "", pg); sub(/\).*/, "", pg); gsub(/ /, "", pg) }
+        results++
+    }
+    # The check itself, not the norms HPL-NVIDIA prints after it.
+    /^\|\|Ax-b\|\|_oo\/\(eps/ {
+        r = $0; sub(/.*\)=/, "", r); split(r, f, " "); residual = f[1]
+        if ($0 ~ /PASSED/) passed++; else failed++
+    }
+    END {
+        if (!results) exit
+        printf "gflops=%.1f\n", g
+        if (pg != "") printf "gflops_per_gpu=%.1f\n", pg
+        printf "hpl_time_s=%s\nn=%s\nnb=%s\ngrid=%sx%s\n", t, n, nb, p, q
+        if (residual != "") printf "residual=%s\n", residual
+        printf "valid=%s\n", (passed > 0 && failed == 0) ? "true" : "false"
+    }
+' "${out}"
+exit 0

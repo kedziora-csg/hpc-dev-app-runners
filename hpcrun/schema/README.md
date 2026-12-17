@@ -92,6 +92,7 @@ A placement states only what it ASKS for. What it should get -- L3, NUMA and soc
 | `cores_per_rank` | integer |  | at least 1 | The cores each rank is bound to, when that is more than its threads: 1 rank x 64 threads over 128 cores is one thread on every other core, four to each of Derecho's CCDs, which feeds the memory controllers with half the threads. Omitted, it is threads. ranks_per_node x cores_per_rank is the product held to the node's core count, and the OMP variant must bind spread: close would pack the threads onto the first cores of the span. |
 | `idle_cores_per_node` | integer |  | at least 1 | Cores each node leaves idle on purpose: 112 ranks on a 128-core node is 16 idle. The runner chooses them, spread over the sockets as evenly as the count divides and, within a socket, over its L3 groups (one per CCD for 16 on Derecho), and pins each rank to its busy cores itself, since every launcher's depth binding packs from core 0. ranks_per_node x cores_per_rank must equal the busy cores, each socket's busy cores must divide by cores_per_rank, and the job must hold its nodes whole (exclusive). Results record the idle cores in placement.idle_cores. |
 | `name` | string | yes | matches `/^[A-Za-z0-9][A-Za-z0-9_.-]*$/` |  |
+| `nodes` | integer |  | at least 1 | The nodes this placement's job asks for, in place of defaults.nodes (and --nodes): four GPUs as 4 ranks on 1 node, 2 on 2 or 1 on 4 are three placements of one experiment. A job runs on one node count, so placements that state different ones must be a job axis, not in sweep.per_job. |
 | `ranks_per_node` | integer | yes | at least 1 |  |
 | `threads` | integer | yes | at least 1 |  |
 
@@ -159,6 +160,7 @@ What an application must declare so the runner can drive it without knowing whic
 | `notes` | string |  |  | Free text for whoever reads a results directory a year from now: what the numbers mean, and what would make them not mean it. |
 | `primary_fom` | string |  |  | Which figure of merit decides a comparison. Must name a key in figures_of_merit. Read host-side by hpcrun/collect, from the app.yaml copied into the results directory. |
 | [`requires`](#apprequires) | object |  | no other keys |  |
+| `smoke_variants` | list of string |  |  | Further runs for apps/smoke.sh, the app workflow's smoke test: after its run of the default program, one more for each entry, with that NAME=value set for the hooks and the run (`HPL_BLAS=omp`). For an app whose image carries more than one program, chosen by a variable, so that each is run and its result checked before the image is published. A variant the image does not have -- its prepare declines it -- is said and skipped, not failed. The runner does not read it. |
 | [`success_criteria`](#appsuccess_criteria) | object |  | no other keys |  |
 | `version` | string |  |  | Recorded in every result row. A @PLACEHOLDER@ is substituted by build_<app>.sh at install time. |
 

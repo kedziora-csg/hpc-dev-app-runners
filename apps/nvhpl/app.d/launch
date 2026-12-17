@@ -1,0 +1,7 @@
+#!/bin/bash
+#-------------------------------------------------------------------------------
+# nvhpl/launch -- print the argv for this cell, one line: xhpl through the run
+# wrapper, on the HPL.dat prepare wrote in the run directory.
+#-------------------------------------------------------------------------------
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+echo "${here}/run_xhpl /opt/nvidia-hpc-benchmarks/hpl-linux-x86_64/xhpl ${HPCRUN_RUNDIR:-.}/HPL.dat"
