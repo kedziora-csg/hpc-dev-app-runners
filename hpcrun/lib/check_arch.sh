@@ -37,6 +37,14 @@
 # it does catch is the class that has actually bitten this project: an nvhpc
 # binary that took `-tp znver4` from the build runner and met an AVX2-only node.
 #
+# A second class, also from experience: SSE4a, which only AMD's CPUs have.
+# aocc's -fnt-store=aggressive (apps/stream/flags) streams scalar stores with
+# its movntsd and movntss, so an aocc znver3 binary is right for Derecho and
+# dies with SIGILL on an Intel host, as a CI runner can be (2026-12-17).  On a
+# host whose /proc/cpuinfo lacks sse4a, the binary is searched for SSE4a's
+# four instructions (movntsd, movntss, extrq, insertq), and one found is a
+# requirement as AVX-512 is.  An AMD host is never searched.
+#
 # WHAT IT DOES WITH HPCRUN_TARGET_ARCH
 #
 # Two different comparisons, and they answer different questions:
@@ -94,6 +102,27 @@ _arch_zmm_functions () {
         | tr -d '<>:' | sort -u
 }
 
+# The functions of <binary> that use one of SSE4a's instructions, one per line.
+_arch_sse4a_functions () {
+    local launcher="$1" binary="$2"
+    ${launcher} bash -c 'objdump -d --no-show-raw-insn "$(readlink -f "$1")" 2>/dev/null' _ "${binary}" \
+        | awk '/^[0-9a-f]+ <.*>:$/ { f = $2 }
+               $2 == "movntsd" || $2 == "movntss" || $2 == "extrq" || $2 == "insertq" { print f }' \
+        | tr -d '<>:' | sort -u
+}
+
+# Whether this host has SSE4a: yes, no, or empty where /proc/cpuinfo carries no
+# x86 flags line (aarch64).  report_cpu_features' ISA flags leave it out.  The
+# job runs on the host whose CPU the container sees, so the host's file answers.
+_arch_host_sse4a () {
+    local cpuinfo="${HPCRUN_CPUINFO:-/proc/cpuinfo}" line
+    line="$(grep -m1 '^flags' "${cpuinfo}" 2>/dev/null)" || return 0
+    case " ${line#*:} " in
+        *" sse4a "*) echo yes ;;
+        *)           echo no ;;
+    esac
+}
+
 # Libraries that carry an AVX-512 copy of a routine beside narrower ones and
 # choose between them from CPUID when the program starts: Intel's short-vector
 # math library (__svml_*, whose _z0 variants are the AVX-512 ones), its libm and
@@ -104,6 +133,22 @@ _arch_dispatched () {
         __svml_*|__intel_*|_intel_fast_*|__libm_*) return 0 ;;
     esac
     return 1
+}
+
+# _arch_over_built <what> <binary> <outfile> -- say so; return 1 unless told
+# to go on.
+_arch_over_built () {
+    ARCH_VERDICT="over-built"
+    echo "*** this binary requires $1 and this host does not have it."
+    echo "    Every rank would die with SIGILL (exit 132) and no output."
+    echo "    $2"
+    echo "    see $3"
+    echo "    The image was built for a different machine.  Rebuild it with"
+    echo "    MARCH_FLAGS matching this site (${HPCRUN_TARGET_ARCH:-unset}), or"
+    echo "    set HPCRUN_ALLOW_ARCH_MISMATCH=1 to run it anyway and watch it fail."
+    [ "${HPCRUN_ALLOW_ARCH_MISMATCH:-0}" = 1 ] || return 1
+    echo "    HPCRUN_ALLOW_ARCH_MISMATCH=1: continuing."
+    return 0
 }
 
 #-------------------------------------------------------------------------------
@@ -186,8 +231,18 @@ arch_check () {
         esac
     fi
 
+    # SSE4a, AMD's alone: asked only of a host without it.
+    local sse4a_fns=""
+    if [ "$(_arch_host_sse4a)" = no ]; then
+        sse4a_fns="$(_arch_sse4a_functions "${launcher}" "${binary}")"
+        {
+            echo "== SSE4a by function (check_arch.sh; this host has none) =="
+            printf '  %s\n' ${sse4a_fns:-none}
+        } >> "${out}"
+    fi
+
     host_level="$(_arch_level_x86 "${flags}")"
-    echo "cpu       host $(_arch_level_name "${host_level}") [${flags% }]${needs_wide:+; binary uses ${needs_wide}}"
+    echo "cpu       host $(_arch_level_name "${host_level}") [${flags% }]${needs_wide:+; binary uses ${needs_wide}}${sse4a_fns:+; binary uses SSE4a}"
 
     # 1. The measurement that decides whether to run.
     if [ -n "${needs_wide}" ]; then
@@ -196,19 +251,12 @@ arch_check () {
             AVX-512:*avx512*) host_has=yes ;;
             SVE:*sve*)        host_has=yes ;;
         esac
-        if [ "${host_has}" = no ]; then
-            ARCH_VERDICT="over-built"
-            echo "*** this binary requires ${needs_wide} and this host does not have it."
-            echo "    Every rank would die with SIGILL (exit 132) and no output."
-            echo "    ${binary}"
-            echo "    see ${out}"
-            echo "    The image was built for a different machine.  Rebuild it with"
-            echo "    MARCH_FLAGS matching this site (${HPCRUN_TARGET_ARCH:-unset}), or"
-            echo "    set HPCRUN_ALLOW_ARCH_MISMATCH=1 to run it anyway and watch it fail."
-            [ "${HPCRUN_ALLOW_ARCH_MISMATCH:-0}" = 1 ] || return 1
-            echo "    HPCRUN_ALLOW_ARCH_MISMATCH=1: continuing."
-            return 0
-        fi
+        [ "${host_has}" = no ] && { _arch_over_built "${needs_wide}" "${binary}" "${out}"; return; }
+    fi
+    if [ -n "${sse4a_fns}" ]; then
+        echo "note      SSE4a in $(echo ${sse4a_fns} | tr ' ' ',')"
+        _arch_over_built "SSE4a (AMD's alone)" "${binary}" "${out}"
+        return
     fi
 
     # 2. The claim, checked against the measurement.  Never fatal: the job can

@@ -611,6 +611,8 @@ cat > "${TMP}/arch/objdump" <<'OBJ'
 case "${FAKE_ZMM:-}" in
     svml) printf '0000000000458130 <__svml_cos2_z0>:\n  45814c:\tvfmadd231pd %%zmm2,%%zmm1,%%zmm3\n' ;;
     own)  printf '0000000000401000 <main>:\n  401010:\tvaddpd %%zmm0,%%zmm1,%%zmm2\n0000000000458130 <__svml_cos2_z0>:\n  45814c:\tvfmadd231pd %%zmm2,%%zmm1,%%zmm3\n' ;;
+    sse4a) printf '0000000000404100 <main.omp_outlined>:\n  40417b:\tvaddsd %%xmm0,%%xmm0,%%xmm0\n  40417f:\tmovntsd %%xmm0,-0x60(%%rsi)\n' ;;
+    plain) printf '0000000000401000 <main>:\n  401010:\tmovntpd %%xmm0,(%%rdi)\n' ;;
     *)    exit 1 ;;
 esac
 OBJ
@@ -620,8 +622,10 @@ PATH="${TMP}/arch:\${PATH}" exec "\$@"
 LAUNCH
 chmod +x "${TMP}/arch/rcf" "${TMP}/arch/objdump" "${TMP}/arch/launch"
 : > "${TMP}/arch/bin"
+printf 'processor\t: 0\nflags\t\t: fpu sse4_1 sse4_2 avx2 fma\n' > "${TMP}/arch/cpuinfo.intel"
+printf 'processor\t: 0\nflags\t\t: fpu sse4_1 sse4_2 sse4a avx2 fma\n' > "${TMP}/arch/cpuinfo.amd"
 arch () { # arch <FAKE_ZMM> -- "rc verdict"
-    FAKE_ZMM="$1" HPCRUN_CPU_FEATURES="${TMP}/arch/rcf" bash -c ". '${HERE}/../lib/check_arch.sh'
+    FAKE_ZMM="$1" HPCRUN_CPUINFO="${HPCRUN_CPUINFO:-${TMP}/arch/cpuinfo.amd}" HPCRUN_CPU_FEATURES="${TMP}/arch/rcf" bash -c ". '${HERE}/../lib/check_arch.sh'
         arch_check '${TMP}/arch/launch' '${TMP}/arch/bin' '${TMP}/arch/cf.txt' >/dev/null
         echo \"\$? \${ARCH_VERDICT}\""
 }
@@ -635,6 +639,20 @@ want "a report that says required: no is trusted" "0 ok" \
 want "a report that says required: YES refuses, with no zmm named" "1 over-built" \
      "$(FAKE_USED='no  (but AVX-512 instructions on narrower registers, below)' \
         FAKE_REQ='YES  (in 3 of its own functions; requires an AVX-512 host)' arch svml)"
+# SSE4a is AMD's alone: aocc's -fnt-store emits its movntsd, which SIGILLs on
+# an Intel host.  An AMD host is not searched; a host without it is.
+want "SSE4a on an Intel host refuses the job" "1 over-built" \
+     "$(FAKE_USED=no FAKE_REQ='no  (no AVX-512 instruction found)' HPCRUN_CPUINFO="${TMP}/arch/cpuinfo.intel" arch sse4a)"
+want "SSE4a on an AMD host is fine" "0 ok" \
+     "$(FAKE_USED=no FAKE_REQ='no  (no AVX-512 instruction found)' HPCRUN_CPUINFO="${TMP}/arch/cpuinfo.amd" arch sse4a)"
+want "SSE2's movntpd on an Intel host is fine" "0 ok" \
+     "$(FAKE_USED=no FAKE_REQ='no  (no AVX-512 instruction found)' HPCRUN_CPUINFO="${TMP}/arch/cpuinfo.intel" arch plain)"
+want "a host with no x86 flags line is not searched" "0 ok" \
+     "$(FAKE_USED=no FAKE_REQ='no  (no AVX-512 instruction found)' HPCRUN_CPUINFO=/dev/null arch sse4a)"
+HPCRUN_CPUINFO="${TMP}/arch/cpuinfo.intel" FAKE_USED=no FAKE_REQ=no arch sse4a >/dev/null
+grep -qx '  main.omp_outlined' "${TMP}/arch/cf.txt" \
+    && ok "the report names the function with SSE4a" \
+    || bad "the report does not name the function with SSE4a"
 
 echo
 echo "  ${pass} passed, ${fail} failed"
