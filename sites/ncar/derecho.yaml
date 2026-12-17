@@ -48,13 +48,14 @@ images:
     # The factory does not build gcc 16 with Open MPI 5.0.10.
     - {compiler: gcc16, mpi: openmpi}
     # Under trial with stream only; the base images still run OSU.
-    - {compiler: [aocc, gcc16], app: [hpcg, heffte, blas]}
+    - {compiler: [aocc, gcc16], app: [hpcg, heffte, blas, hpl]}
   # heffte and blas are the seam study's probes (BenchmarkRunnerPlan.md,
   # section 11 item 11): FFTs through the base's libraries and FFTW's
   # dispatched SIMD codelets, and DGEMM/DGEMV through a dispatching OpenBLAS.
   # stream is the CPU side of the node-type comparison (GpuNodesPlan.md,
   # step 4): McCalpin's STREAM, beside NVIDIA-STREAM on the a100 nodes.
-  apps: [hpcg, heffte, blas, stream]
+  # hpl is netlib HPL 2.3 on the base's OpenBLAS, beside nvhpl (the same step).
+  apps: [hpcg, heffte, blas, stream, hpl]
   target: znver3
   march: {default: -march=znver3, nvhpc: -tp=zen3}
 

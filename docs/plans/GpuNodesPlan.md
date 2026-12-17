@@ -3,7 +3,8 @@
 Status: **proposed 2026-10-30. Steps 1 and 2 done, step 3 mostly done
 (2026-11-09). Step 4: `stream` on the CPU nodes done and measured
 (2026-12-08), with aocc and gcc16 added (2026-12-10); `nvstream` on the
-A100s done (2026-12-10); `nvhpl` too (2026-12-10); `hpl` next, then step 5.** Step 0 ran the same day
+A100s done (2026-12-10); `nvhpl` too (2026-12-10), and across nodes
+(2026-12-11 to 14); `hpl` on the CPU nodes (2026-12-14). Step 5 next.** Step 0 ran the same day
 on `deg0051` (job 8018411), and its results are under step 0 below. The CUDA
 path works from inside the image. Each rank's GPU must be chosen by NUMA
 domain, not by local rank. GPU-aware Cray MPICH works through the ABI shim,
@@ -1506,6 +1507,165 @@ McCalpin's own code on the CPU gives the closer comparison.
   - HPL's time is spent in DGEMM, which OpenBLAS dispatches at run time, so this
     is not the "first compute-bound app" that 5b wanted for measuring an app's
     own tuned loops.
+  - **Done, 2026-12-14.** As designed, with these specifics:
+    - **MPI only**, one rank a core: the base's OpenBLAS (0.3.30,
+      `DYNAMIC_ARCH`) is single-threaded. CBLAS through `HPL_CALL_CBLAS`,
+      HPL's own `Make.<arch>` (not its autoconf), OpenBLAS in the rpath.
+      `leap-{oneapi,gcc14,nvhpc}-{mpich,openmpi}-hpl-znver3`, app workflow
+      run 49352112012. aocc and gcc16 are excluded, as for `hpcg`.
+    - **`HPL_dlamch.c` at `-O0`.** HPL builds it with `CCNOOPT`, no `-O`
+      flag, which gcc takes as `-O0` and icx as `-O2`. Under icx, eps came
+      out 0, every residual `inf`, every check FAILED. `build.sh` says
+      `-O0`. `-fp-model=precise` alone did not fix it.
+    - **`prepare`**: N fills `HPL_MEM_FRACTION` (0.8) of the job's memory,
+      `HPCRUN_MEM_PER_NODE_MB` x the node count, as N^2 doubles: 157056 on
+      a CPU node's 230 GiB. NB 192 (`HPL_NB`), P x Q as square as the rank
+      count divides, P <= Q (8 x 16), row-major. `HPL_N` overrides N.
+      Each run takes about 13 minutes.
+    - **The sweep** (`derecho-hpl`, jobs 8521745-50, 1 node, 128 ranks x 1
+      core; 18 runs, all PASSED, every placement ok), median of 3:
+
+      | image | TFLOP/s | HPL time | spread |
+      |---|---|---|---|
+      | gcc14 + openmpi | **3.433** | 752 s | 0.6% |
+      | oneapi + openmpi | 3.428 | 753 s | 0.5% |
+      | nvhpc + openmpi | 3.425 | 754 s | 0.2% |
+      | oneapi + mpich | 3.366 | 767 s | 0.5% |
+      | nvhpc + mpich | 3.302 | 782 s | 1.0% |
+      | gcc14 + mpich | 3.292 | 785 s | 1.0% |
+
+      - **The MPI decides, not the compiler.** The three Open MPI images
+        are within 0.3% of each other and 2-4% ahead of the MPICH ones
+        (Cray MPICH through the ABI shim). Within an MPI the compilers
+        differ by 2% at most: DGEMM is OpenBLAS's, the same in every image.
+      - 68% of the node's 5.02 TFLOP/s FP64 peak at the 2.45 GHz base clock
+        (128 cores x 16 flops a cycle with AVX2 FMA).
+    - **Against the A100 node** (`nvhpl`, one node, the same N-from-memory
+      rule): 63.4 TFLOP/s with mpich, 64.6 with Open MPI and NVSHMEM, so
+      one A100 node does HPL 18.5-18.8 times as fast as one CPU node.
+      Results in `/glade/derecho/scratch/kedziora/hpc-dev-app-runners-results/2026-12-hpl/`,
+      and on the `hpl` sheet of `2026-12-nvhpl/nvhpl-across-nodes.xlsx`.
+    - **Tuning (2026-12-14).** Published runs reach 3.9-4.25 TFLOP/s on a
+      node of two 64-core Milan-X 7773X, with ranks x threads on a threaded
+      BLAS. Stockholm's README: 4.246 at N 351680 (about 1 TB of matrix), NB
+      224, 4 x 8 ranks x 4 threads. HPC Systems' report (netlib HPL 2.3, AOCC,
+      AOCL 4.0, Open MPI): 3.92 at N 140000, rising to 4.14 at 220000. Two
+      things were tried, each against the 3.433 above.
+      - **NB and N** (`hpl-sweep`, jobs 8524110-15, gcc14 + Open MPI, 128 x 1;
+        18 runs, all PASSED), median of 3, TFLOP/s:
+
+        | NB | N from 0.8 of memory | from 0.9 |
+        |---|---|---|
+        | 192 | 3.421 | 3.413 |
+        | 224 | 3.429 | **3.462** |
+        | 232 | 3.444 | 3.452 |
+
+        At most 1%. NB and N are not the gap.
+      - **An OpenMP OpenBLAS built with each image's own compiler.** The
+        base's OpenBLAS is single-threaded and built with the system gcc
+        (the factory's choice: a serial library has no runtime to clash).
+        A threaded one built the same way would put gcc's OpenMP runtime
+        into icx and nvc apps beside their own, and a pthreads one would
+        ignore `OMP_PROC_BIND` and start threads inside an app's parallel
+        regions. So `apps/hpl/build.sh` builds OpenBLAS 0.3.30 again with
+        `USE_OPENMP=1`, with the image's compiler, as `libopenblas_omp`,
+        and links `xhpl-omp` to it; `HPL_BLAS=omp` runs it (a `launch`
+        hook; `prepare` declines the cell where the image has none).
+        - **Every compiler builds it**, gcc, icx (with
+          `-fp-model=precise`) and nvc, the base's flags otherwise
+          (`DYNAMIC_ARCH`, `TARGET=GENERIC`, BLAS and CBLAS), in about
+          3 minutes on 40 cores. Each library needs only its own
+          compiler's runtime: `libgomp`, `libiomp5`, `libnvomp`.
+        - In the gcc14 image the loader finds the system's `libgomp`
+          (`/usr/lib64`), not gcc 14's; one runtime either way, but an
+          rpath would make it the compiler's own.
+        - `hpl-ompblas`, jobs 8524878-89, the Open MPI images, NB 192, N from
+          0.8 of memory; 24 runs, all PASSED, every placement ok. Median of
+          2, TFLOP/s:
+
+          | compiler | 128 x 1 | 32 x 4 | 16 x 8 | 8 x 16 | serial `xhpl`, 128 x 1 | best against serial |
+          |---|---|---|---|---|---|---|
+          | gcc14 | 3.431 | **3.530** | 3.421 | 3.408 | 3.433 | +2.8% |
+          | oneapi | 3.422 | 3.456 | 3.378 | 3.354 | 3.428 | +0.8% |
+          | nvhpc | 3.429 | 3.497 | 3.404 | 3.330 | 3.425 | +2.1% |
+
+        - **32 x 4 is best, by 1-3%**, for every compiler. At 128 x 1 the
+          threaded library costs nothing (within 0.1% of serial). Wider ranks
+          lose again, with more spread (up to 4%): netlib HPL's panel
+          factorization is one thread a rank, and it is on the critical path.
+        - **So the gap to 3.9-4.25 is mostly not the BLAS's threading.**
+          Part of it is N: a CPU node's 230 GiB holds N 157000, while
+          Stockholm's 4.25 used N 351680, and HPC Systems' rate rose 6% from
+          N 140000 to 220000. At a like N (their 3.92 at 140000), the gap is
+          about 11%. Their 7773X has a lower base clock (2.2 GHz against 2.45)
+          but 3x the L3, and they ran AOCL's BLIS, not OpenBLAS. HPC Systems
+          ran netlib HPL 2.3 too, so the BLAS and the cache were the likely
+          remainder; BLIS was tried next, and is not it (below).
+        - **For the factory:** building a threaded OpenBLAS with each image's
+          compiler is feasible, and the design this prototype argues for; for
+          HPL alone it is worth 1-3%. It belongs in the factory if an OpenMP
+          app that calls BLAS needs it, not for HPL.
+      - **AMD's BLIS** (AOCL-BLAS 6.0.0, the latest, 2026-11-11), the BLAS of
+        the published Zen runs. `build.sh` builds it (`amdzen`: kernels for
+        every Zen, picked from CPUID at load; OpenMP; CBLAS) and links
+        `xhpl-blis`; `HPL_BLAS=blis` runs it.
+        - BLIS's configure knows gcc and icx (as clang) but not nvc, so the
+          nvhpc images build it with the system gcc 14. Its libgomp is then
+          loaded beside the libnvomp that nvc links into every program. As
+          first built, libnvomp came first and answered BLIS's calls
+          (`LD_DEBUG=bindings`), but libgomp still started up, and that broke
+          the nvhpc runs (below); `xhpl-blis` now links libgomp first.
+        - Builds in about 45 s; it picks its `zen3` kernels on Milan
+          (`BLIS_ARCH_DEBUG=1`).
+        - `hpl-blis`, jobs 8529452-64, the same cells as `hpl-ompblas`. Median
+          of 2, TFLOP/s, all PASSED:
+
+          | compiler | 128 x 1 | 32 x 4 | 16 x 8 | 8 x 16 |
+          |---|---|---|---|---|
+          | gcc14 | 2.449 | 2.964 | 3.390 | 3.370 |
+          | oneapi | 2.442 | 2.944 | 3.375 | **3.475** |
+          | nvhpc, as first linked | 2.455 | 1.10 (1 run) | killed | killed |
+          | nvhpc, fixed (2026-12-16) | 2.444 | 3.017 | 3.445 | 3.279 |
+
+          The fixed nvhpc row is `derecho-hpl-blas` (jobs 8564739-42, one
+          node a placement), after the link fix below; in the same jobs
+          nvhpc's OpenMP OpenBLAS gave 3.41, **3.49**, 3.45 and 3.33, and
+          every run PASSED.
+
+        - **BLIS is no faster, with any of the three compilers.** nvhpc's
+          best, 3.445 (16 x 8), is below its OpenMP OpenBLAS at 32 x 4 (3.49).
+          Its best overall, 3.475 (oneapi, 8 x 16), is level
+          with the serial OpenBLAS (3.43) and below OpenBLAS with OpenMP at
+          32 x 4 (3.53).
+        - **Its shape is the reverse of OpenBLAS's.** One rank a core loses
+          29% (2.45), and it does best with 8 or 16 threads a rank, the one
+          rank per L3 or per NUMA domain AMD's guides recommend for BLIS.
+          On one core alone the two libraries are level (49 GFLOP/s each,
+          N 8000, one rank, on a login node), so the loss at 128 x 1 is in
+          128 copies side by side, presumably in the shared L3. Not measured.
+        - **The nvhpc row is a link error, not a measurement.** 32 x 4's first
+          run took 2373 s against 800-1100; its second, and the first runs of
+          16 x 8 and 8 x 16, did not finish within the 1-hour walltime. The
+          cause (job 8548850, 2026-12-15, 16 x 8 at N 60000): libgomp, loaded
+          for BLIS, starts up and pins the main thread to its first core; the
+          worker threads, started through libnvomp, inherit that one core, so
+          a rank's threads shared one core, under Open MPI's binding and under
+          PALS's `--cpu-bind depth -d 8` alike. With libgomp preloaded the same
+          binary gave 3.01 TFLOP/s, level with gcc14's BLIS (3.00) and nvhpc's
+          OpenMP OpenBLAS (3.00). Fixed 2026-12-16: `build.sh` links gcc's
+          libgomp ahead of libnvomp (`-Wl,--no-as-needed`), so one runtime
+          starts and places the threads; a DGEMM on 8 cores in the nvhpc image
+          went from 28.6 GFLOP/s, all threads on one CPU, to 398. nvc's
+          `-nomp` is no fix: BLIS then runs one thread. Rerun on the rebuilt
+          image (table above), nvhpc's BLIS is level with gcc14's and
+          oneapi's, within 2%, a run taking 750-1060 s.
+        - **So the remaining gap is not the BLAS either**, at least not
+          OpenBLAS against BLIS on these nodes. What is left is N, which the
+          node's memory bounds, and the 7773X's cache and clock, neither of
+          which a container changes.
+      - Results in `.../2026-12-hpl/` (`hpl-sweep`, `hpl-ompblas`, `hpl-blis`),
+        and on the `hpl tuning (CPU node)` sheet of
+        `2026-12-nvhpl/nvhpl-across-nodes.xlsx`.
 
 ### Step 5 -- builds and acceptance
 

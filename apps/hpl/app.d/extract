@@ -1,0 +1,32 @@
+#!/bin/bash
+#-------------------------------------------------------------------------------
+# hpl/extract <rundir> -- print `key=value` for this cell, from app.out.
+#
+# HPL's result line, after its `T/V  N  NB  P  Q  Time  Gflops` header:
+#     WR11C2R4        3840   192     2     2               0.42              8.9522e+01
+# and its residual check:
+#     ||Ax-b||_oo/(eps*(||A||_oo*||x||_oo+||b||_oo)*N)=   5.31086214e-03 ...... PASSED
+# valid=true when there is a result and every check PASSED.  No result line is
+# a missing metric, not a failed run.
+#-------------------------------------------------------------------------------
+rundir="${1:-${HPCRUN_RUNDIR:-.}}"
+out="${rundir}/app.out"
+[ -r "${out}" ] || exit 0
+
+awk '
+    $1 ~ /^W[RC]/ && NF >= 7 && $2 ~ /^[0-9]+$/ {
+        n = $2; nb = $3; p = $4; q = $5; t = $6; g = $7; results++
+    }
+    /^\|\|Ax-b\|\|_oo\/\(eps/ {
+        r = $0; sub(/.*\)=/, "", r); split(r, f, " "); residual = f[1]
+        if ($0 ~ /PASSED/) passed++; else failed++
+    }
+    END {
+        if (!results) exit
+        printf "gflops=%.1f\nhpl_time_s=%s\nn=%s\nnb=%s\ngrid=%sx%s\n", g, t, n, nb, p, q
+        if (residual != "") printf "residual=%s\n", residual
+        printf "valid=%s\n", (passed > 0 && failed == 0) ? "true" : "false"
+        if (blas != "") printf "blas=%s\n", blas
+    }
+' blas="$(cat "${rundir}/hpl.blas" 2>/dev/null)" "${out}"
+exit 0

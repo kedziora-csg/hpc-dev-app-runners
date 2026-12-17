@@ -14,7 +14,13 @@
 # for a problem that small.
 #
 # Passes when the run exits 0, extract prints the app's primary_fom, and the app
-# does not judge its own result invalid.  Nothing here names an app.  Three
+# does not judge its own result invalid.  Nothing here names an app.
+#
+# An image may carry more than one program, chosen by a variable (HPL_BLAS=omp
+# runs xhpl-omp).  app.yaml's smoke_variants lists them as NAME=value, and each
+# gets one more run, from its own prepare, with that variable set; a variant
+# whose prepare declines it, because this image lacks it, is said and skipped:
+#     variant skipped: NAME=value ...  Three
 # things a host may lack are its limit and not the image's fault, so the run is
 # skipped, said so, and exits 0, after the contract is resolved and its prepare
 # and launch hooks have run:
@@ -149,20 +155,61 @@ case "${MPI_FAMILY:-}" in
     *)        mpiflags="" ;;
 esac
 
-echo "run       mpiexec -n ${ranks} ${mpiflags} ${argv}   (OMP_NUM_THREADS=${threads})"
-( cd "${run}" && mpiexec -n "${ranks}" ${mpiflags} ${argv} > app.out 2>&1 ) \
-    || { tail -40 "${run}/app.out"; fail "the run exited non-zero"; }
-
-app_extract "${run}" "${run}/metrics.kv"
-echo "extract:"
-sed 's/^/    /' "${run}/metrics.kv"
-
 fom="$(_yaml_scalar "${out}/app.yaml" primary_fom)"
-if [ -n "${fom}" ]; then
-    grep -q "^${fom}=" "${run}/metrics.kv" \
-        || { tail -40 "${run}/app.out"; fail "extract printed no ${fom}, the primary figure of merit"; }
-fi
-grep -q '^valid=false$' "${run}/metrics.kv" && fail "the app judged its own result invalid"
+
+# run_cell <rundir> <argv> [what] -- run, extract, and judge one cell.
+run_cell () {
+    local dir="$1" cmd="$2" what="${3:+${3}: }"
+    echo "run       ${what}mpiexec -n ${ranks} ${mpiflags} ${cmd}   (OMP_NUM_THREADS=${threads})"
+    ( cd "${dir}" && mpiexec -n "${ranks}" ${mpiflags} ${cmd} > app.out 2>&1 ) \
+        || { tail -40 "${dir}/app.out"; fail "${what}the run exited non-zero"; }
+
+    app_extract "${dir}" "${dir}/metrics.kv"
+    echo "extract:"
+    sed 's/^/    /' "${dir}/metrics.kv"
+
+    if [ -n "${fom}" ]; then
+        grep -q "^${fom}=" "${dir}/metrics.kv" \
+            || { tail -40 "${dir}/app.out"; fail "${what}extract printed no ${fom}, the primary figure of merit"; }
+    fi
+    grep -q '^valid=false$' "${dir}/metrics.kv" && fail "${what}the app judged its own result invalid"
+    return 0
+}
+
+run_cell "${run}" "${argv}"
+
+# smoke_variants: a top-level list of NAME=value, in block or flow style.
+variants="$(awk '
+    /^smoke_variants:[[:space:]]*\[/ { v = $0; sub(/^[^[]*\[/, "", v); sub(/\].*/, "", v)
+                                       gsub(/[,"\047]/, " ", v); print v; exit }
+    /^smoke_variants:/ { inside = 1; next }
+    inside && /^[^[:space:]#]/ { exit }
+    inside && /^[[:space:]]+-[[:space:]]/ { sub(/^[[:space:]]+-[[:space:]]*/, ""); sub(/[[:space:]]+#.*/, "")
+                                           gsub(/["\047]/, ""); print }' "${out}/app.yaml")"
+n=0
+for v in ${variants}; do
+    case "${v}" in
+        [A-Za-z_]*=*) ;;
+        *) fail "smoke_variants: '${v}' is not NAME=value" ;;
+    esac
+    n=$(( n + 1 ))
+    vrun="${out}/variant${n}"
+    mkdir -p "${vrun}"
+    echo
+    echo "variant   ${v}"
+    (
+        export "${v}"
+        export HPCRUN_RUNDIR="${vrun}"
+        if ! app_prepare "${vrun}"; then
+            cat "${vrun}/prepare.log" 2>/dev/null
+            echo "smoke: ${app}: variant skipped: ${v} -- prepare declined it, so this image lacks it"
+            exit 0
+        fi
+        vargv="$(app_argv)"
+        [ -n "${vargv}" ] || fail "${v}: neither launch nor binary gave an argv"
+        run_cell "${vrun}" "${vargv}" "${v}"
+    ) || exit 1
+done
 
 echo "smoke: ${app}: ok"
 rm -rf "${out}"
