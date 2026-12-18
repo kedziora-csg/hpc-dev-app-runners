@@ -978,11 +978,12 @@ device, as before) and two `derecho-osu` cells of the gcc14 MPICH image on cpu
     the root, and a probed `gpus: 0` overrides the profile's count;
   - every `${NAME}` in an `mpi.<family>.preload` entry is expanded, and a
     file no site bind exposes is bound by itself.
-- **For the factory:** OSU's `extract` calls the second column of the last
+- ~~**For the factory:** OSU's `extract` calls the second column of the last
   line `latency_us` whatever the benchmark, so an `osu_bw` cell records MB/s
   as a latency and `collect` ranks it lower-is-better. The metric should be
   named for what the benchmark reports. The contract is the factory's; copy
-  the fixture again when it changes.
+  the fixture again when it changes.~~ **Done 2026-12-18**: factory #14, the
+  fixture in #22, run on the 26.12 bases (step 5, "OSU on the 26.12 bases").
 - **Still to do in step 3:**
   - Derecho's `host_software:` entries, once the site install (D8) has a home
     on GLADE outside scratch;
@@ -1739,12 +1740,54 @@ a CPU node at HPL and 16 times at STREAM.
   - The host Open MPI from ncarenv/25.10 takes five times as long as MPICH
     with host buffers, at 8 B and at 4 MiB. With device buffers the two
     are close. 25.10's Open MPI is known to be untuned; 26.10's is better.
-- **OSU's extract records only the largest message size, always as
+- ~~**OSU's extract records only the largest message size, always as
   `latency_us`**, including bandwidth runs (4 MiB in MB/s). The table above is
   read from each run's `app.out`. OSU's contract is the factory's, so the fix
-  belongs there; `hpcrun/tests/fixtures/app.d/osu/` then needs copying again.
+  belongs there; `hpcrun/tests/fixtures/app.d/osu/` then needs copying again.~~
+  Fixed 2026-12-18; see below.
 
 Results in `hpc-dev-app-runners-results/2026-12-step5/`.
+
+**OSU on the 26.12 bases, 2026-12-18.** The rows now record what OSU
+measures, and the figures are as above.
+- **The fix.** OSU's `extract` names each figure for its column in OSU's
+  table header:
+  - `latency_us`;
+  - `bandwidth_mbps`;
+  - `messages_per_s` (`osu_mbw_mr`).
+
+  Each is given at the largest size (`msg_bytes`) and, with `_small`, at the
+  smallest (`small_msg_bytes`). It also reads the `# OSU MPI-CUDA ...` title
+  that device buffers give, which the old pattern missed.
+  - It is the factory's: NCAR/hpc-dev-container-factory#14, with a
+    `check_base_contract.sh --published` check of a bandwidth table.
+  - The runner's fixture was copied in #22.
+- **Before any image had it** (jobs 8586791-92), it ran through
+  `HPCRUN_APP_DIR` in the 26.11 `leap-nvhpc-mpich-cuda.sif`. The rows
+  recorded `bandwidth_mbps` 88018 and no `latency_us`, with
+  `app_dir_override: true`.
+- **The factory's 26.12 release**, same day, rebuilt every leap base from
+  `main`: the six CPU and six `-cuda` images, aocc and gcc16. Factory runs
+  50365339512 and 50365344735 built the cluster sets; 50365349580, 50365354715
+  and 50365359932 built aocc and gcc16 by dial-an-image. The new check passed
+  in all 15. #23 makes 26.12 the app workflow's default `image_version`.
+- **`derecho-osu-gpu` on the rebuilt `-cuda` `.sif` files** (jobs
+  8587514-19, develop queue, 1 node, 3 repeats, all exit 0 and placement `ok`;
+  `app_dir_override: false`). Medians of 3, 8 B / 4 MiB:
+
+  | | MPICH | Open MPI |
+  |---|---|---|
+  | host-buffer latency | 0.51 / 136.6 us | 2.62 / 746.9 us |
+  | device-buffer latency | 15.87 / 55.5 us | 15.06 / 57.9 us |
+  | device-buffer bandwidth, 4 MiB | 88,045 MB/s | 84,055 MB/s |
+
+  - Within 2% of the step-5 table above at 4 MiB, and within 0.16 us at
+    8 B. The new bases moved nothing measurable.
+  - `collect --best` now ranks `bandwidth_mbps` higher-first, and the 8 B
+    figures come from the rows (`latency_us_small`), not from `app.out`.
+
+Results in `hpc-dev-app-runners-results/2026-12-osu-extract/`
+(`derecho-osu-gpu-extract`, the override run; `derecho-osu-gpu`).
 
 ## 5. HPL and STREAM on the GPUs: NVIDIA's HPC-Benchmarks archives
 
