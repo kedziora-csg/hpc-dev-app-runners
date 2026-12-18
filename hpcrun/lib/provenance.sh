@@ -126,6 +126,13 @@ sif_label () {
 
 sif_digest () { sif_label "$1" 'org.opencontainers.image.base.digest'; }
 
+# The factory base image an app image was built on, from the labels the app
+# workflow sets (apps/README.md).  Not the OCI base.* labels: in a .sif those
+# name the app image, because sif/Deffile sets them.  Empty for a base image
+# run as it is, and for an app image built before the workflow pinned its base.
+sif_base_digest () { sif_label "$1" 'hpcdev.base.digest'; }
+sif_base_name   () { sif_label "$1" 'hpcdev.base.name'; }
+
 # Every label, as `apptainer inspect --labels` prints them: `key: value` a line.
 # The runner keeps them as labels.txt, so a result names its image's commit
 # (org.opencontainers.image.revision), base, target and march without the .sif.

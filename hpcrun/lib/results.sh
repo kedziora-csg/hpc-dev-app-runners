@@ -24,7 +24,9 @@
 #
 #     top level     site cluster subcluster job_id nodes repeat wall_s exit
 #                   valid warm   (subcluster is null for a one-node-type cluster)
-#     image.        sif digest os compiler mpi target
+#     image.        sif digest base base_digest os compiler mpi target
+#                   (digest: the app image's; base_digest: the factory base it
+#                   was built on, null for a base image or an older app image)
 #     app.          name version scale app_dir_override binary binary_sha256
 #                   (binary: the executable this cell's argv starts, which a launch
 #                   hook may choose; run.meta hashes the contract's `binary` only)
