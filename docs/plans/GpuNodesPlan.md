@@ -1972,8 +1972,14 @@ site's `openmpi/5.0.9` (gcc 14.3); single node, so shared memory only.
     cannot save code outside the library. STREAM (AOCC, built for Venice)
     has no AOCL at all and uses `zmm` non-temporal stores.
   - HPCG 2024_10_07 (AOCL-Sparse 5.0) has no AVX-512 in it and runs.
-- **The node as it runs them.** THP `always` (defrag `madvise`); 200-212 GiB
-  of each HPL matrix was in huge pages. `craype-hugepages2M` does nothing
+- **The node as it runs them.** THP `always` (defrag `madvise`). The
+  node's `AnonHugePages` counts every anonymous huge page on the node, the
+  matrix and every rank's buffers alike, so it bounds the matrix's share
+  rather than measuring it. From about 9 GiB at job start it rose by
+  193-203 GiB in the full-size HPL runs, whose matrices are 200 GiB
+  (N 163840) and 205 GiB (N 165888), and by 160 GiB in the N 159744 run
+  (190 GiB): most of each matrix was in huge pages, but how much of the
+  rise was buffers is not known. `craype-hugepages2M` does nothing
   for these binaries: it needs libhugetlbfs linked in at build time.
   `acpi-cpufreq`, governor `performance`, boost on, `bios_limit` 2450 MHz.
   turbostat and RAPL's `energy_uj` are root only, and AMD HPL's own
@@ -1994,9 +2000,9 @@ site's `openmpi/5.0.9` (gcc 14.3); single node, so shared memory only.
   | 32 x 4 | 4 x 8 | 3.184 | 3.240 |
   | 16 x 8 | 4 x 4 | **3.402** | 3.393 |
 
-  At NB 384 the 128 x 1 run ran out of memory: a 220 GB matrix plus 128
-  ranks' buffers is more than the 238 GB free. The next N down, 159744
-  (76% of MemTotal), fits.
+  At NB 384 the 128 x 1 run ran out of memory: a 205 GiB matrix plus 128
+  ranks' buffers is more than the 227 GiB `MemAvailable` reported at job
+  start. The next N down, 159744 (76% of MemTotal), fits.
 - **Against netlib HPL in the images** (step 4's `hpl`, NB 192,
   N 157056):
 
