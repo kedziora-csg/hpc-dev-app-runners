@@ -1955,6 +1955,83 @@ and nvhpc's OpenMP OpenBLAS (3.00). The fix, in `apps/hpl/build.sh`
 (#17), links libgomp ahead of libnvomp. nvc's `-nomp` is no fix: BLIS then
 runs only one thread.
 
+**AMD's own builds, bare metal** (2026-12-17). AMD publishes prebuilt Zen
+benchmarks: AMD Zen HPL 2026_10_30 (HPL 2.3 with AMD's changes, AOCL-BLAS
+6.0.0 linked in), AMD Zen HPCG 2026_10_15 and 2024_10_07, and AMD Zen STREAM
+2026_10_16. They ran on one CPU node each, outside any container, under the
+site's `openmpi/5.0.9` (gcc 14.3); single node, so shared memory only.
+- **Which of them run on Milan.** A probe (job 8577094, `dec1366`) and the
+  login node's Zen 3 agree:
+  - HPL runs. AOCL picks its kernels from CPUID at load
+    (`AOCL_ENABLE_INSTRUCTIONS`, `BLIS_ARCH_TYPE`), and that dispatch is
+    compiled into the binary; Derecho has no AOCL or AOCC module, and needs
+    none.
+  - HPCG 2026_10_15 and STREAM 2026_10_16 die with SIGILL. HPCG faults on
+    a masked AVX-512 load (`kmovd`, `vmovdqu32 ...{%k1}{z}`) on the path
+    from `main`, in its own code; its AOCL-Sparse dispatches, but that
+    cannot save code outside the library. STREAM (AOCC, built for Venice)
+    has no AOCL at all and uses `zmm` non-temporal stores.
+  - HPCG 2024_10_07 (AOCL-Sparse 5.0) has no AVX-512 in it and runs.
+- **The node as it runs them.** THP `always` (defrag `madvise`); 200-212 GiB
+  of each HPL matrix was in huge pages. `craype-hugepages2M` does nothing
+  for these binaries: it needs libhugetlbfs linked in at build time.
+  `acpi-cpufreq`, governor `performance`, boost on, `bios_limit` 2450 MHz.
+  turbostat and RAPL's `energy_uj` are root only, and AMD HPL's own
+  effective-clock column needs `perf_event_paranoid` -1, so each core's
+  clock was sampled every 5 s from `cpufreq/cpuinfo_avg_freq` (APERF/MPERF)
+  instead.
+- **HPL** (jobs 8577153, 8577154 and 8577169). N is about 82% of MemTotal,
+  a multiple of NB x 16 so that it divides NB x P and NB x Q for every grid;
+  PMAP 0, DEPTH 1, AMD's auto-selected values otherwise (BCAST 7, its
+  hybrid shared-memory broadcast; SWAP 211; MXSWP 1); ranks bound one a
+  core group within an L3 (`--map-by ppr:<8/NT>:l3cache:pe=<NT>`). One run
+  a cell, all PASSED, TFLOP/s:
+
+  | ranks x threads | P x Q | NB 384, N 165888 | NB 256, N 163840 |
+  |---|---|---|---|
+  | 128 x 1 | 8 x 16 | 2.962 (N 159744) | 3.101 |
+  | 64 x 2 | 8 x 8 | 3.258 | 3.242 |
+  | 32 x 4 | 4 x 8 | 3.184 | 3.240 |
+  | 16 x 8 | 4 x 4 | **3.402** | 3.393 |
+
+  At NB 384 the 128 x 1 run ran out of memory: a 220 GB matrix plus 128
+  ranks' buffers is more than the 238 GB free. The next N down, 159744
+  (76% of MemTotal), fits.
+- **Against netlib HPL in the images** (step 4's `hpl`, NB 192,
+  N 157056):
+
+  | ranks x threads | AMD Zen HPL | netlib + BLIS | netlib + OpenMP OpenBLAS |
+  |---|---|---|---|
+  | 128 x 1 | 2.96-3.10 | 2.44-2.45 | 3.42-3.43 |
+  | 32 x 4 | 3.18-3.24 | 2.94-3.02 | **3.53** |
+  | 16 x 8 | **3.40** | 3.38-3.45 | 3.38-3.42 |
+
+  - **AMD's HPL is no faster.** Its best, 3.40, is 4% below `xhpl-omp` at
+    32 x 4 and level with the serial OpenBLAS `xhpl` (3.43), with a larger
+    N, which alone is worth about 1%.
+  - **On BLIS it fixes the many-small-ranks loss.** Against netlib HPL on
+    the same BLIS it gains 21-27% at 128 x 1 and 8-10% at 32 x 4, and is
+    level at 16 x 8, one rank an L3. It does not raise the best.
+  - **NB hardly matters**: 384 and 256 are within 0.3% at 16 x 8, as NB 192
+    to 232 were within 1% in `hpl-sweep`.
+  - **It is at 91% of BLIS's DGEMM ceiling** (3.75, above), as `xhpl-omp`
+    is at 93% of OpenBLAS's.
+- **Clocks under HPL agree with the power limit above.** Over the middle 60%
+  of each run the node's average clock had a median of 2.30-2.36 GHz, and
+  70-78% of samples were below 2.45 GHz (16 x 8: median 2.35, p10 2.25,
+  p90 2.59). That is BLIS's 2.28 GHz from the DGEMM probe, read a little
+  higher because the samples include time outside DGEMM. The clamp holds
+  under the performance governor with boost on, so no job setting removes it.
+- **HPCG 2024_10_07** (job 8577338): 60 s checks gave 61.56 GFLOP/s at
+  32 x 4 (AMD's layout for 3rd-generation EPYC) and 61.91 at 64 x 2; the
+  1800 s run at 64 x 2, local 120^3, 82.5 GB, gave **61.86 GFLOP/s,
+  VALID**, at a node average of 2.83 GHz. The images' reference HPCG 3.1
+  gives 42.2-43.1 a node (128 x 1, 2 nodes, 60 s; `derecho-hpcg`), so
+  AMD's is 44% faster. That gap is in the code (AMD's optimized kernels
+  against the reference ones), not in the container: the six images agree
+  within 2%. Unlike HPL, HPCG is limited by memory bandwidth, not by the
+  arithmetic's power draw, so its clock stays near 2.8 GHz.
+
 **Open.**
 - Whether the CPU nodes' power settings (power-management mode, configured
   power limit, any node-level cap) changed after the TOP500 run, and which
@@ -1965,5 +2042,7 @@ runs only one thread.
 
 Results in `hpc-dev-app-runners-results/2026-12-dgemm/rerun-2026-12-17/`
 (`derecho-dgemm`, `derecho-dgemm-cores`, `derecho-dgemm-idle`; the first runs
-are beside it, in `2026-12-dgemm/`) and
-`2026-12-hpl/blis-nvhpc-diag/`.
+are beside it, in `2026-12-dgemm/`),
+`2026-12-hpl/blis-nvhpc-diag/`, and, for AMD's builds,
+`2026-12-amd/` (`probe`, `derecho-baremetal-amd-hpl`,
+`derecho-baremetal-amd-hpcg`, `derecho-baremetal-amd-stream`; its README).
