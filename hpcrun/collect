@@ -442,7 +442,8 @@ def _writer(excel):
 
 def print_csv(rows, metrics, excel=False):
     fields = ["job", "timestamp", "site", "cluster", "subcluster", "job_id", "nodes",
-              "image.sif", "image.digest", "image.compiler", "image.mpi",
+              "image.sif", "image.digest", "image.base_digest",
+              "image.compiler", "image.mpi",
               "app.name", "app.version",
               "placement.name", "placement.ranks_per_node", "placement.threads",
               "placement.verdict", "placement.rules",

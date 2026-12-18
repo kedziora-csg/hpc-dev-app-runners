@@ -169,6 +169,26 @@ jobs:
       - name: Set up Docker BuildX
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
+      # The base's dated tag, resolved once to the digest it points at now, and
+      # both builds made FROM that digest: the factory may push a tag again, and
+      # the label below must name what was built on, not what the tag says later.
+      # The digest goes into labels of the hpcdev.base.* names, which a .sif keeps:
+      # sif/Deffile sets org.opencontainers.image.base.* to the app image itself.
+      # No digest, no build; a build on a tag it cannot name is what this prevents.
+      - name: Pin the base image
+        id: base
+        env:
+          BASE_IMAGE: ${{ steps.image.outputs.base_image }}
+        run: |
+          digest="$(sif/pin_image_digest.sh --resolve "${BASE_IMAGE}")" || {
+            echo "::error title=${BASE_IMAGE}::cannot resolve the base image to a digest; does the tag exist?"
+            exit 1
+          }
+          {
+            echo "digest=${digest}"
+            echo "ref=${BASE_IMAGE%:*}@${digest}"
+          } | tee -a "${GITHUB_OUTPUT}"
+
       # Built twice: once into the runner's docker, so the labels can be read
       # from what build.sh installed, then again to publish with them.  The
       # second build is the first one's cache; only the labels are new.
@@ -184,7 +204,7 @@ jobs:
           file: apps/Dockerfile
           target: final
           build-args: |
-            BASE_IMAGE=${{ steps.image.outputs.base_image }}
+            BASE_IMAGE=${{ steps.base.outputs.ref }}
             APP=${{ matrix.app }}
             APP_MARCH_FLAGS=${{ matrix.march }}
             APP_GPU_ARCH_FLAGS=${{ matrix.gpu_arch }}
@@ -231,13 +251,16 @@ jobs:
           file: apps/Dockerfile
           target: final
           build-args: |
-            BASE_IMAGE=${{ steps.image.outputs.base_image }}
+            BASE_IMAGE=${{ steps.base.outputs.ref }}
             APP=${{ matrix.app }}
             APP_MARCH_FLAGS=${{ matrix.march }}
             APP_GPU_ARCH_FLAGS=${{ matrix.gpu_arch }}
             MAKE_J_PROCS=4
           labels: |
             org.opencontainers.image.base.name=${{ steps.image.outputs.base_image }}
+            org.opencontainers.image.base.digest=${{ steps.base.outputs.digest }}
+            hpcdev.base.name=${{ steps.image.outputs.base_image }}
+            hpcdev.base.digest=${{ steps.base.outputs.digest }}
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
             org.opencontainers.image.revision=${{ github.sha }}
             hpcdev.app=${{ matrix.app }}

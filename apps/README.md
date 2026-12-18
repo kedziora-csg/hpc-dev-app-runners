@@ -105,6 +105,14 @@ workflow reads from a first, local build: its version filled in, its
 keeps, so the hash changes when the flags do. A job keeps all of an image's
 labels as `labels.txt` in its results directory.
 
+**The base it was built on.** The workflow resolves the base's dated tag to a
+digest and builds from the digest, so a tag the factory pushes again cannot
+move under a build. It labels the image `hpcdev.base.name` (the tag) and
+`hpcdev.base.digest`. These are not the OCI `org.opencontainers.image.base.*`
+labels, which the image carries too: `sif/Deffile` sets those to the app image
+the `.sif` was made from, and so overwrites them. Each result row records both
+digests, `image.digest` (the app image) and `image.base_digest` (the factory's).
+
 **Trying a change without CI.** `build.sh` runs inside any base `.sif`:
 
 ```bash

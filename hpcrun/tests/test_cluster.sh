@@ -591,6 +591,41 @@ want "sif_labels gives every label" \
      "$(labels "${TMP}/leap-gcc14-mpich-labelled.sif" "${TMP}/rt")"
 want "sif_labels with no runtime gives nothing" "" \
      "$(labels "${TMP}/leap-gcc14-mpich-labelled.sif")"
+# Two images in a .sif: the app image, by the OCI base.* labels sif/Deffile
+# sets, and the factory base it was built on, by the workflow's hpcdev.base.*.
+# The stub prints them as a real app .sif's `apptainer inspect` does, the OCI
+# pair naming the app image (issue #2).
+mkdir -p "${TMP}/rt2"
+cat > "${TMP}/rt2/apptainer" <<'RT'
+#!/bin/bash
+[ "$1" = inspect ] || exit 1
+case "${@: -1}" in
+    *pinned*) cat <<'L'
+hpcdev.app: hpl
+hpcdev.base.digest: sha256:b45e000000000000000000000000000000000000000000000000000000000001
+hpcdev.base.name: ghcr.io/ncar/hpcdev-x86_64:leap-gcc14-mpich-26.10
+org.opencontainers.image.base.digest: sha256:a99000000000000000000000000000000000000000000000000000000000002
+org.opencontainers.image.base.name: ghcr.io/kedziora-csg/hpcdev-apps-x86_64:leap-gcc14-mpich-hpl-znver3-latest
+L
+    ;;
+    *) printf 'org.opencontainers.image.base.digest: sha256:c0ffee\n' ;;
+esac
+RT
+chmod +x "${TMP}/rt2/apptainer"
+: > "${TMP}/leap-gcc14-mpich-hpl-pinned.sif"
+: > "${TMP}/leap-gcc14-mpich-hpl-older.sif"
+prov () { PATH="${TMP}/rt2:/usr/bin:/bin" bash -c ". '${HERE}/../lib/provenance.sh'; $1 '$2'"; }
+want "sif_digest names the app image" \
+     "sha256:a99000000000000000000000000000000000000000000000000000000000002" \
+     "$(prov sif_digest "${TMP}/leap-gcc14-mpich-hpl-pinned.sif")"
+want "sif_base_digest names the factory base, not the app image" \
+     "sha256:b45e000000000000000000000000000000000000000000000000000000000001" \
+     "$(prov sif_base_digest "${TMP}/leap-gcc14-mpich-hpl-pinned.sif")"
+want "sif_base_name gives the base's tag" \
+     "ghcr.io/ncar/hpcdev-x86_64:leap-gcc14-mpich-26.10" \
+     "$(prov sif_base_name "${TMP}/leap-gcc14-mpich-hpl-pinned.sif")"
+want "an image built before the base was pinned has no base digest" "" \
+     "$(prov sif_base_digest "${TMP}/leap-gcc14-mpich-hpl-older.sif")"
 
 echo
 echo "instruction set"

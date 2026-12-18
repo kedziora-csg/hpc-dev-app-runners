@@ -99,7 +99,21 @@ emit && {
 result_reset
 result_set image.sif old.sif
 result_set image.digest ""
-emit && assert_json "an unstamped SIF records digest null" 'r["image"]["digest"] is None'
+result_set image.base ""
+result_set image.base_digest ""
+emit && {
+    assert_json "an unstamped SIF records digest null" 'r["image"]["digest"] is None'
+    assert_json "an image with no base label records its base null" \
+                'r["image"]["base"] is None and r["image"]["base_digest"] is None'
+}
+
+#-- the factory base beside the app image (issue #2) --------------------------
+result_reset
+result_set image.digest "sha256:a990000000000000000000000000000000000000000000000000000000000002"
+result_set image.base "ghcr.io/ncar/hpcdev-x86_64:leap-gcc14-mpich-26.10"
+result_set image.base_digest "sha256:b45e000000000000000000000000000000000000000000000000000000000001"
+emit && assert_json "a row names both the app image and its base by digest" \
+    'r["image"]["digest"].endswith("2") and r["image"]["base_digest"].endswith("1") and r["image"]["base"].endswith(":leap-gcc14-mpich-26.10")'
 
 #-- fired rules ---------------------------------------------------------------
 result_reset

@@ -268,6 +268,10 @@ vshow ldd_report_placement_host.txt "ldd ${REPORT_EXE}"
 # guessed at.
 img_digest="$(sif_digest "${container_img}")"
 [ -n "${img_digest}" ] && echo "digest    ${img_digest}"
+# And the factory base it was built on, when the image says.
+img_base_digest="$(sif_base_digest "${container_img}")"
+img_base_name="$(sif_base_name "${container_img}")"
+[ -n "${img_base_digest}" ] && echo "base      ${img_base_name:-?} @ ${img_base_digest}"
 
 # All of the image's labels, beside the results: the commit it was built from,
 # its base, target and march.  With app.yaml's built_with_* lines, that says
@@ -425,6 +429,8 @@ emit_provenance run.meta \
     nodes        "${NNODES}" \
     image        "${container_img}" \
     image_digest "${img_digest:-unknown}" \
+    image_base   "${img_base_name:-unknown}" \
+    image_base_digest "${img_base_digest:-unknown}" \
     image_os     "${img_os}" \
     image_target "${img_target:-none}" \
     compiler     "${comp_family}" \
@@ -488,6 +494,8 @@ record_common () {
     result_str  job_key        "${HPCRUN_JOB_KEY:-}"
     result_str  image.sif      "${img_tag}.sif"
     result_set  image.digest   "${img_digest}"
+    result_set  image.base     "${img_base_name}"
+    result_set  image.base_digest "${img_base_digest}"
     result_str  image.os       "${img_os}"
     result_set  image.compiler "${comp_family}"
     result_set  image.mpi      "${mpi_family}"
