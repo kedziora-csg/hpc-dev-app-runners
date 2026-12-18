@@ -183,6 +183,34 @@ app_extract "${run}" "${TMP}/osu.kv"
 has "osu: extract reads the largest message size"  "${TMP}/osu.kv" "msg_bytes=1048576"
 has "osu: extract reports the latency there"       "${TMP}/osu.kv" "latency_us=5023.11"
 has "osu: extract names the benchmark that ran"    "${TMP}/osu.kv" "benchmark=Alltoall_Latency"
+has "osu: extract gives the smallest size too"     "${TMP}/osu.kv" "small_msg_bytes=4"
+has "osu: and the latency there"                   "${TMP}/osu.kv" "latency_us_small=15.23"
+
+# A bandwidth table is a bandwidth, not a latency: collect ranks it higher-first.
+# The title as osu_bw prints it with device buffers (GpuNodesPlan step 5).
+cat > "${run}/app.out" <<'OSUOUT'
+# OSU MPI-CUDA Bandwidth Test v7.5
+# Datatype: MPI_CHAR.
+# Size      Bandwidth (MB/s)
+8                       0.96
+4194304             88038.47
+OSUOUT
+app_extract "${run}" "${TMP}/osu-bw.kv"
+has "osu: a bandwidth table gives bandwidth_mbps"  "${TMP}/osu-bw.kv" "bandwidth_mbps=88038.47"
+grep -q '^latency_us' "${TMP}/osu-bw.kv" && bad "osu: a bandwidth was recorded as a latency" \
+                                         || ok "osu: a bandwidth table gives no latency_us"
+has "osu: an MPI-CUDA title still names the benchmark" "${TMP}/osu-bw.kv" "benchmark=Bandwidth"
+
+# -f adds Min, Max and Iterations columns: only the average is a figure.
+cat > "${run}/app.out" <<'OSUOUT'
+# OSU MPI Allreduce Latency Test v7.5
+# Size       Avg Latency(us)   Min Latency(us)   Max Latency(us)  Iterations
+4                       1.10              0.90              1.30        1000
+1048576               210.00            200.00            220.00          10
+OSUOUT
+app_extract "${run}" "${TMP}/osu-f.kv"
+want "osu: with -f, only the average is kept" "latency_us=210.00" \
+     "$(grep '^latency_us=' "${TMP}/osu-f.kv")"
 
 : > "${run}/app.out"
 app_extract "${run}" "${TMP}/osu-empty.kv"
