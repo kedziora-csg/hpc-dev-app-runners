@@ -54,23 +54,17 @@ paths:
   scratch_fallback: /glade/derecho/scratch/${USER}
 
 modules:
-  # The NCAR environment, and the container runtime every cluster here uses.
-  # Order is the content: `module reset` after loading ncarenv is not redundant,
-  # because ncarenv changes MODULEPATH and reset then applies the site defaults
-  # visible under the NEW path.  A cluster appends what it needs beyond this.
-  bootstrap:
-    - module --force purge
-    - module load ncarenv/25.10
-    - module reset
-    - module load apptainer
+  # No bootstrap: here.  Each cluster states its own, since 2026-12-21, when
+  # both moved to their own cluster's 26.10 test stack: a list here would be
+  # appended to, never replaced, and the two source different scripts.
 
   # Container compiler tag to NCAR module name.  `oneapi` maps to `intel`
   # because the site-default intel module IS the oneAPI toolchain; gcc14 is
-  # pinned to 14.3.0 to match a container's gcc exactly rather than following
-  # whatever the bare `gcc` module currently defaults to.
+  # pinned rather than following whatever the bare `gcc` module defaults to.
+  # 14.4.0 since the 26.10 test stacks (2026-12-21), which have no 14.3.0.
   compiler_map:
     oneapi: intel
-    gcc14: gcc/14.3.0
+    gcc14: gcc/14.4.0
     gcc: gcc
     nvhpc: nvhpc
     aocc: aocc
