@@ -174,11 +174,11 @@ esac
 # compiler, and the tag in the image name is what names which.
 bench_site_compiler_module () {
     case "$1" in
-        aocc    ) echo 'gcc/14.3.0' ;;
+        aocc    ) echo 'gcc/14.4.0' ;;
         clang   ) echo 'clang' ;;
         gcc     ) echo 'gcc' ;;
-        gcc14   ) echo 'gcc/14.3.0' ;;
-        gcc16   ) echo 'gcc/14.3.0' ;;
+        gcc14   ) echo 'gcc/14.4.0' ;;
+        gcc16   ) echo 'gcc/14.4.0' ;;
         nvhpc   ) echo 'nvhpc' ;;
         oneapi  ) echo 'intel' ;;
         *       ) echo '' ;;
@@ -318,8 +318,8 @@ bench_site_host_software_version () {
 # through the return status, and modules.txt records the result anyway.
 bench_site_modules () {
     {
-        module --force purge && \
-        module load ncarenv/25.10 && \
+        source /glade/derecho/scratch/bneuman/spack-tests/derecho/26.10/envs/build/bin/use_modules && \
+        module load ncarenv/26.10 && \
         module reset && \
         module load apptainer
     } >/dev/null 2>&1

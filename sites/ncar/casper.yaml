@@ -77,9 +77,15 @@ images:
   apps: [hpcg, heffte, blas]
 
 modules:
-  # Beyond the site bootstrap.  Casper is a GPU cluster and its jobs want the
-  # CUDA runtime; Derecho's CPU nodes do not.
+  # The NCAR environment and the container runtime.  Order is the content:
+  # `module reset` after loading ncarenv is not redundant, because ncarenv
+  # changes MODULEPATH and reset then applies the site defaults visible under
+  # the NEW path.  Casper is a GPU cluster and its jobs want the CUDA runtime.
   bootstrap:
+    - module --force purge
+    - module load ncarenv/25.10
+    - module reset
+    - module load apptainer
     - module load cuda
 
   mpi_map:

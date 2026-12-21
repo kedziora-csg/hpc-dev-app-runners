@@ -84,9 +84,9 @@
           "minItems": 1,
           "items": {
             "type": "string",
-            "pattern": "^module [ -~]*$"
+            "pattern": "^(module [ -~]*|source /[A-Za-z0-9._/-]+)$"
           },
-          "description": "The module commands every job runs first, in order, as the body of bench_site_modules. A list rather than one string because order is the whole content: `module reset` after loading ncarenv is not redundant, since ncarenv changes MODULEPATH and reset then applies the defaults visible under the new path."
+          "description": "The module commands every job runs first, in order, as the body of bench_site_modules. A list rather than one string because order is the whole content: `module reset` after loading ncarenv is not redundant, since ncarenv changes MODULEPATH and reset then applies the defaults visible under the new path. Besides `module` commands, a line may be `source /absolute/path`, for a script that replaces the module tree, such as a site's test stack."
         },
         "compiler_map": {
           "type": "object",

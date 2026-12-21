@@ -60,12 +60,28 @@ images:
   march: {default: -march=znver3, nvhpc: -tp=zen3}
 
 modules:
-  # Derecho has no aocc module and no gcc 16.  The host compiler only decides
-  # which build of the host MPI is loaded (Cray MPICH needs none; the openmpi
-  # module is gcc's), so gcc/14.3.0 stands in for both.
+  # The site's ncarenv/26.10 TEST stack, used before 26.10 is published
+  # (GpuNodesPlan.md, "The 26.10 test stack, used now", 2026-12-21): it has
+  # aws-ofi-nccl, a CUDA-aware Open MPI and nvhpc 26.9.  use_modules purges
+  # and replaces the module tree itself.  Order is the content: `module reset`
+  # after loading ncarenv applies the defaults visible under the new path.
+  #
+  # SWITCH WHEN PRODUCTION 26.10 IS OUT: replace the first line with
+  # `module --force purge`, keep ncarenv/26.10, and check the compiler pins.
+  bootstrap:
+    - source /glade/derecho/scratch/bneuman/spack-tests/derecho/26.10/envs/build/bin/use_modules
+    - module load ncarenv/26.10
+    - module reset
+    - module load apptainer
+
+  # 26.10 has gcc/14.4.0 and gcc/12.5.0, no 14.3.0, so gcc14 follows it to
+  # 14.4.0.  Derecho has no aocc module and no gcc 16.  The host compiler only
+  # decides which build of the host MPI is loaded (Cray MPICH needs none; the
+  # openmpi module is gcc's), so gcc/14.4.0 stands in for both.
   compiler_map:
-    aocc: gcc/14.3.0
-    gcc16: gcc/14.3.0
+    gcc14: gcc/14.4.0
+    aocc: gcc/14.4.0
+    gcc16: gcc/14.4.0
 
   # Cray MPICH ships in the default ncarenv, so there is nothing to load for it.
   # An empty value is a decision; an absent family is one this cluster cannot
