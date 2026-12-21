@@ -175,7 +175,7 @@ bench_site_compiler_module () {
         aocc    ) echo 'aocc' ;;
         clang   ) echo 'clang' ;;
         gcc     ) echo 'gcc' ;;
-        gcc14   ) echo 'gcc/14.3.0' ;;
+        gcc14   ) echo 'gcc/14.4.0' ;;
         nvhpc   ) echo 'nvhpc' ;;
         oneapi  ) echo 'intel' ;;
         *       ) echo '' ;;
@@ -276,8 +276,8 @@ bench_site_modules () {
     local -
     set +u
     {
-        module --force purge && \
-        module load ncarenv/25.10 && \
+        source /glade/derecho/scratch/bneuman/spack-tests/casper/26.10/envs/build/bin/use_modules && \
+        module load ncarenv/26.10 && \
         module reset && \
         module load apptainer && \
         module load cuda

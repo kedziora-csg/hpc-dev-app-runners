@@ -74,12 +74,10 @@ modules:
     - module reset
     - module load apptainer
 
-  # 26.10 has gcc/14.4.0 and gcc/12.5.0, no 14.3.0, so gcc14 follows it to
-  # 14.4.0.  Derecho has no aocc module and no gcc 16.  The host compiler only
-  # decides which build of the host MPI is loaded (Cray MPICH needs none; the
-  # openmpi module is gcc's), so gcc/14.4.0 stands in for both.
+  # Derecho has no aocc module and no gcc 16.  The host compiler only decides
+  # which build of the host MPI is loaded (Cray MPICH needs none; the openmpi
+  # module is gcc's), so gcc/14.4.0, the site's gcc14, stands in for both.
   compiler_map:
-    gcc14: gcc/14.4.0
     aocc: gcc/14.4.0
     gcc16: gcc/14.4.0
 

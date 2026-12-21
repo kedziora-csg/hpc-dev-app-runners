@@ -55,16 +55,16 @@ paths:
 
 modules:
   # No bootstrap: here.  Each cluster states its own, since 2026-12-21, when
-  # Derecho moved to the 26.10 test stack and Casper stayed on ncarenv/25.10:
-  # a list here would be appended to, never replaced.
+  # both moved to their own cluster's 26.10 test stack: a list here would be
+  # appended to, never replaced, and the two source different scripts.
 
   # Container compiler tag to NCAR module name.  `oneapi` maps to `intel`
   # because the site-default intel module IS the oneAPI toolchain; gcc14 is
-  # pinned to 14.3.0 to match a container's gcc exactly rather than following
-  # whatever the bare `gcc` module currently defaults to.
+  # pinned rather than following whatever the bare `gcc` module defaults to.
+  # 14.4.0 since the 26.10 test stacks (2026-12-21), which have no 14.3.0.
   compiler_map:
     oneapi: intel
-    gcc14: gcc/14.3.0
+    gcc14: gcc/14.4.0
     gcc: gcc
     nvhpc: nvhpc
     aocc: aocc

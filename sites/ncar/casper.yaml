@@ -77,13 +77,18 @@ images:
   apps: [hpcg, heffte, blas]
 
 modules:
-  # The NCAR environment and the container runtime.  Order is the content:
-  # `module reset` after loading ncarenv is not redundant, because ncarenv
-  # changes MODULEPATH and reset then applies the site defaults visible under
-  # the NEW path.  Casper is a GPU cluster and its jobs want the CUDA runtime.
+  # The site's ncarenv/26.10 TEST stack for Casper, used before 26.10 is
+  # published (GpuNodesPlan.md, "The 26.10 test stack, used now", 2026-12-21).
+  # use_modules purges and replaces the module tree itself.  Order is the
+  # content: `module reset` after loading ncarenv applies the defaults visible
+  # under the new path (openmpi/5.0.11 and cuda/12.9.1 among them, checked on
+  # crlogin1).  Casper is a GPU cluster and its jobs want the CUDA runtime.
+  #
+  # SWITCH WHEN PRODUCTION 26.10 IS OUT: replace the first line with
+  # `module --force purge`, keep ncarenv/26.10, and check the compiler pins.
   bootstrap:
-    - module --force purge
-    - module load ncarenv/25.10
+    - source /glade/derecho/scratch/bneuman/spack-tests/casper/26.10/envs/build/bin/use_modules
+    - module load ncarenv/26.10
     - module reset
     - module load apptainer
     - module load cuda
