@@ -912,7 +912,12 @@ def render(sf, source_rel=None):
     out.append("# Order is the content, so this is a list rather than one command.")
     out.append("# Silenced because Lmod narrates every step; a failure still comes back")
     out.append("# through the return status, and modules.txt records the result anyway.")
+    out.append("# Without set -u: the job runs under it, and a site script that reads an")
+    out.append("# unset variable (the 26.10 test stack's use_modules reads HPC_SYSTEM)")
+    out.append("# would otherwise kill the job here, silently.  local - restores it.")
     out.append("bench_site_modules () {")
+    out.append("    local -")
+    out.append("    set +u")
     out.append("    {")
     steps = list(mods["bootstrap"])
     for i, step in enumerate(steps):

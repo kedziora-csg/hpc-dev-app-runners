@@ -269,7 +269,12 @@ bench_site_host_library_env () {
 # Order is the content, so this is a list rather than one command.
 # Silenced because Lmod narrates every step; a failure still comes back
 # through the return status, and modules.txt records the result anyway.
+# Without set -u: the job runs under it, and a site script that reads an
+# unset variable (the 26.10 test stack's use_modules reads HPC_SYSTEM)
+# would otherwise kill the job here, silently.  local - restores it.
 bench_site_modules () {
+    local -
+    set +u
     {
         module --force purge && \
         module load ncarenv/25.10 && \

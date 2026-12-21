@@ -403,6 +403,25 @@ grep -q '^HPCRUN_ROOT="${HPCRUN_ROOT:-}"$' "${TMP}/clone/sites/acme/newbox/clust
     && ok "the new profile has the operator's overrides at the top, blank" \
     || bad "the new profile has no operator section"
 
+# A bootstrap that sources a site's own script, as Derecho's sources the 26.10
+# test stack's use_modules.  Such scripts are not written for set -u, which
+# every job runs under; one that read an unset variable killed all 37 jobs of
+# 2026-12-21 inside bench_site_modules, with the message sent to /dev/null.
+cat > "${TMP}/clone/use_stack" <<'STACK'
+[[ -n $HPCRUN_TEST_SURELY_UNSET ]] && echo set
+echo sourced > "${TMP_MARK}"
+STACK
+sed 's|^  bootstrap: \[module load apptainer\]|  bootstrap: ["source '"${TMP}"'/clone/use_stack"]|' \
+    "${TMP}/clone/sites/acme/newbox.yaml" > "${TMP}/clone/sites/acme/newbox.yaml.new" \
+    && mv "${TMP}/clone/sites/acme/newbox.yaml.new" "${TMP}/clone/sites/acme/newbox.yaml"
+( cd "${TMP}/clone/hpcrun" && ./sitegen newbox --write >/dev/null 2>&1 )
+want "a bootstrap may source a site script" 0 "$?"
+srcout="$(cd /tmp && env -i PATH="${PATH}" HOME="${HOME}" TMP_MARK="${TMP}/mark" bash -c 'set -u
+    . "$1" && bench_site_modules; echo "rc=$? nounset=$(case $- in *u*) echo on;; *) echo off;; esac)"' \
+    _ "${TMP}/clone/sites/acme/newbox/cluster.sh" 2>&1)"
+want "a sourced site script that reads an unset variable runs under a set -u job, and set -u is back after" \
+    "rc=0 nounset=on sourced" "${srcout} $(cat "${TMP}/mark" 2>/dev/null)"
+
 # clusterinit: the parts that read the machine, against canned answers, and a
 # draft that a YAML reader accepts and sitegen refuses BY NAME until its TODOs
 # are done -- a draft that loaded with placeholder values in it would be a
