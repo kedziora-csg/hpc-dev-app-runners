@@ -4,7 +4,11 @@ Status: **proposed 2026-10-30. Steps 1 and 2 done, step 3 mostly done
 (2026-11-09). Step 4: `stream` on the CPU nodes done and measured
 (2026-12-08), with aocc and gcc16 added (2026-12-10); `nvstream` on the
 A100s done (2026-12-10); `nvhpl` too (2026-12-10), and across nodes
-(2026-12-11 to 14); `hpl` on the CPU nodes (2026-12-14). Step 5 next.** Step 0 ran the same day
+(2026-12-11 to 14); `hpl` on the CPU nodes (2026-12-14). Step 5 done (2026-12-17); every
+Derecho app image rebuilt on the 26.12 bases and smoke-run clean
+(2026-12-18). What is left -- step 3's `host_software:`, NIC policy and
+`nvhpc/26.1` pin, and runs across nodes -- goes ahead on the site's 26.10
+test stack (2026-12-21, "The 26.10 test stack, used now" under step 3).** Step 0 ran the same day
 on `deg0051` (job 8018411), and its results are under step 0 below. The CUDA
 path works from inside the image. Each rank's GPU must be chosen by NUMA
 domain, not by local rank. GPU-aware Cray MPICH works through the ABI shim,
@@ -992,6 +996,26 @@ device, as before) and two `derecho-osu` cells of the gcc14 MPICH image on cpu
   - the `nvhpc/26.1` pin, for the same reason and because it moves the CPU
     nodes' nvhpc cells.
 
+**The 26.10 test stack, used now, 2026-12-21.** The remaining step-3 items
+and the runs across nodes no longer wait for the site to publish
+`ncarenv/26.10`. They use the Derecho test stack below, switched to by
+sourcing its `use_modules`. Checked 2026-12-21:
+- it holds `aws-ofi-nccl/1.19.0`, `nccl/2.29.7-1`, `nvhpc/26.9`,
+  `cuda/12.9.1`, `openmpi/5.0.11`, `cray-mpich/8.1.32` and `9.1.0`, and
+  `libfabric/2.3.1` and `2.5.1`;
+- `module load ncarenv/26.10` then `module reset` gives `intel/2026.2.0`,
+  `cray-mpich/8.1.32`, `libfabric/2.3.1`, `apptainer/1.5.3`,
+  `cray-libsci/26.03.0` and `mkl/2026.2.0`.
+
+Every module path, `host_software` path and `host_libraries` preload taken
+from it lives under `/glade/derecho/scratch/bneuman/spack-tests/`, which is
+scratch and someone else's.
+
+> **Switch when production 26.10 is out.** Once `ncarenv/26.10` is in
+> Derecho's own module tree, drop the `use_modules` line, point every path
+> taken from the test stack at the production tree, rerun `hpcrun/sitegen
+> derecho --write`, and rerun one cell of each app to show the figures held.
+
 **A CUDA-aware host Open MPI: the site's 26.10 test stacks, 2026-12-04.**
 Work on the site's side, done with another agent, built Open MPI with CUDA
 in a Spack test stack for each cluster. It is the answer to D7's "Open MPI
@@ -1789,6 +1813,44 @@ measures, and the figures are as above.
 Results in `hpc-dev-app-runners-results/2026-12-osu-extract/`
 (`derecho-osu-gpu-extract`, the override run; `derecho-osu-gpu`).
 
+**Every Derecho app image on the 26.12 bases, 2026-12-18.** The step-5 set
+and the earlier apps, rebuilt and run once each at smoke scale.
+- **The images.** App workflow run 50387340363, from `main` with
+  `-f cluster=derecho`, built all 37 of `apps/matrix.py derecho`. That is
+  six each of blas, heffte, hpcg and hpl, nine of stream (aocc and gcc16
+  included), and two each of nvstream and nvhpl. Every image is pinned to its
+  base's digest (#21).
+- **The `.sif` files.** `make derecho` rebuilds only the nine base `.sif`
+  files; the app files need `make derecho-<app>` for each app. All 37 app
+  files were rebuilt, and each one's `hpcdev.base.name` label names a 26.12
+  base.
+- **The smoke runs** (jobs 8589105-43, develop queue, 1 node, 1 repeat,
+  `scale: smoke`). One job per image, since `per_job` cannot hold `images`.
+  All 37 exited 0, `valid`, placement `ok`, `app_dir_override: false`, and
+  every row's `image.base` is a 26.12 tag.
+
+  | App | Images | Smoke-scale figure |
+  |---|---|---|
+  | blas | 6 | DGEMM 2123-2277 GFLOP/s a node |
+  | heffte | 6 | 8.5-19.3 GFLOP/s, max error at most 1e-15 |
+  | hpcg | 6 | 50.9-52.0 GFLOP/s |
+  | hpl | 6 | 167-397 GFLOP/s, N=3840, residual 3.09e-3 in all six |
+  | stream | 9 | Triad 758-863 GB/s; aocc 302 and 326 |
+  | nvstream | 2 | Triad 5485 and 5471 GB/s, all four GPUs reporting |
+  | nvhpl | 2 | 6656 (MPICH) and 9359 (Open MPI) GFLOP/s, N=20480 |
+
+  - These check that each image builds, launches and reports its figures.
+    The runs last under a second, so the gaps between MPIs in hpl, heffte
+    and nvhpl are not measurements.
+  - Smoke STREAM's 30.5 MiB arrays fit in L3, so most compilers report
+    cache bandwidth. aocc's 302-326 GB/s matches its node-scale figure with
+    7.6 GiB arrays, which fits its non-temporal stores
+    (`-fnt-store=aggressive`) writing past the cache at any size.
+  - Each Open MPI job takes about 3 s longer end to end than its MPICH twin,
+    in every app: start-up, not app time.
+
+Results in `hpc-dev-app-runners-results/2026-12-apps-26.12/smoke-<app>/`.
+
 ## 5. HPL and STREAM on the GPUs: NVIDIA's HPC-Benchmarks archives
 
 *Revised 2026-10-30.* The first draft had no good GPU HPL. NVIDIA publishes
@@ -1872,7 +1934,8 @@ part of this phase's acceptance.
     module or in a Spack downstream. It is declared as one more
     `host_software` entry and found through `NCCL_NET_PLUGIN`.
     - The 26.10 test stack has one, `aws-ofi-nccl/1.19.0`: with it four
-      nodes give 61.0 TFLOP/s. Declare it when the site publishes 26.10,
+      nodes give 61.0 TFLOP/s. Declare it from the test stack now
+      (2026-12-21), and switch to production `ncarenv/26.10` when it is out,
       with `NCCL_NET=Libfabric` and `NCCL_NET_GDR_LEVEL=PHB`, and for the
       openmpi image the lnx settings (the `openmpi` module's
       `FI_PROVIDER` hides `cxi` from the plugin).
