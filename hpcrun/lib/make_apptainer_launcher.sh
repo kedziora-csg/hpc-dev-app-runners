@@ -639,6 +639,18 @@ export MPICH_GPU_SUPPORT_ENABLED=\"\${MPICH_GPU_SUPPORT_ENABLED:-1}\""
             echo "  and the ${overlay} recipe has no GPU transport to turn on here"
         fi
     fi
+    # The node type's own environment (subclusters.<name>.env): facts about
+    # the hardware, such as which of four NICs a rank should use.  Defaults,
+    # as MPICH_GPU_SUPPORT_ENABLED above is, so a variant that sets one first
+    # measures the alternative.  Not --env, which would override the variant.
+    # A cluster.sh from before node-type env has no function, and no env.
+    local node_kv
+    if declare -F bench_site_node_env > /dev/null; then
+        for node_kv in $(bench_site_node_env "${HPCRUN_SUBCLUSTER:-}"); do
+            _LAUNCHER_PRE="${_LAUNCHER_PRE}
+export ${node_kv%%=*}=\"\${${node_kv%%=*}:-${node_kv#*=}}\""
+        done
+    fi
     if [ -n "${mpi_preload}" ]; then
         # Inside the container only, ahead of whatever a variant preloads:
         # one list, never one written over the other.

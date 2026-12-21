@@ -467,9 +467,18 @@ One node type: a description of it, its own node: block, and optionally its own 
 | key | type | required | constraints | meaning |
 | --- | --- | --- | --- | --- |
 | `description` | string |  |  | What this node type is. |
+| [`env`](#clustersubclustersnameenv) | object |  | no other keys | Environment for every job on this node type, whatever its image: a fact about this hardware, such as which NIC a rank should use (Derecho's a100 nodes have four, and MPICH_OFI_NIC_POLICY=GPU puts each rank on the one beside its GPU). Each is a default, set per rank before the container starts: a variable already set, by a variant for one, is left as it is, so an experiment can measure the alternative. A variable one MPI family reads is harmless to the other, which ignores it. |
 | [`images`](#clustersubclustersnameimages) | object |  | no other keys | This node type's images: keys, each replacing the cluster's for this node type alone, key by key; a key it does not state is the cluster's. Casper's Genoa nodes state only their target, znver4, and its Cascade Lake nodes cascadelake, from the same portable base. Derecho's a100 states its GPU, one compiler and its own apps, and takes the cluster's Milan target. The OS and the MPI families follow the host's modules, which are the same on every node type, and stay in the cluster's images: block. An image set keeps the cluster's name (casper-hpcg, derecho) and resolves to the images of the sub-cluster an experiment runs on; a node type that does not run an app has no set for it, and hpcrun/validate refuses an image built for another target. |
 | [`node`](#clustersubclustersnamenode) | object | yes | no other keys | What one compute node has. FALLBACKS, not measurements: the job probes lscpu and topology.json carries its answer. These are what can be known before there is a node to ask, which is the only moment an illegal ranks x threads is still cheap to reject. |
 | `verified` | boolean |  | default `true` | False means no job has yet run on this node type. hpcrun/validate says so, as it does for an unverified cluster. |
+
+###### `cluster.subclusters.<name>.env`
+
+Environment for every job on this node type, whatever its image: a fact about this hardware, such as which NIC a rank should use (Derecho's a100 nodes have four, and MPICH_OFI_NIC_POLICY=GPU puts each rank on the one beside its GPU). Each is a default, set per rank before the container starts: a variable already set, by a variant for one, is left as it is, so an experiment can measure the alternative. A variable one MPI family reads is harmless to the other, which ignores it.
+
+| key | type | required | constraints | meaning |
+| --- | --- | --- | --- | --- |
+| `<name>` | string, integer or boolean |  | key matches `/^[A-Za-z_][A-Za-z0-9_]*$/` | The value, exported as it is written. |
 
 ###### `cluster.subclusters.<name>.images`
 

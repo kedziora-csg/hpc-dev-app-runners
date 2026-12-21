@@ -6,9 +6,11 @@ Status: **proposed 2026-10-30. Steps 1 and 2 done, step 3 mostly done
 A100s done (2026-12-10); `nvhpl` too (2026-12-10), and across nodes
 (2026-12-11 to 14); `hpl` on the CPU nodes (2026-12-14). Step 5 done (2026-12-17); every
 Derecho app image rebuilt on the 26.12 bases and smoke-run clean
-(2026-12-18). What is left -- step 3's `host_software:`, NIC policy and
-`nvhpc/26.1` pin, and runs across nodes -- goes ahead on the site's 26.10
-test stack (2026-12-21, "The 26.10 test stack, used now" under step 3).** Step 0 ran the same day
+(2026-12-18). Step 3 done on the site's 26.10 test stack (2026-12-21,
+"The 26.10 test stack, used now" and "Step 3 finished" under step 3): the
+nvhpc pin, the NIC policy and aws-ofi-nccl, the last two as the `a100` node
+type's `env:`, defaults no A100 job has yet run with. What is left is runs
+across nodes with them.** Step 0 ran the same day
 on `deg0051` (job 8018411), and its results are under step 0 below. The CUDA
 path works from inside the image. Each rank's GPU must be chosen by NUMA
 domain, not by local rank. GPU-aware Cray MPICH works through the ABI shim,
@@ -400,7 +402,9 @@ module on the host.** Proposed 2026-10-30.
   - `libnccl` and `libnvshmem_host` from the module's `comm_libs/12.9`;
   - `libmpi.so.12` from the NVIDIA build of Cray's shim;
   - cuBLAS from the image.
-- **The pin.** The site maps `nvhpc` to the bare module name, which loads the
+- **The pin.** *Made 2026-12-21, as `nvhpc/26.9`, the only nvhpc in either
+  26.10 test stack, in the site's `compiler_map` ("Step 3 finished" under
+  step 3).* The site maps `nvhpc` to the bare module name, which loads the
   default, 25.9. 25.9 is a Casper-tree install with NCCL 2.27.7. Derecho's
   `compiler_map` pins `nvhpc/26.1`, which is also nearer the image's nvhpc
   26.5. This changes the CPU nodes' nvhpc cells too, so one `derecho-hpcg`
@@ -988,13 +992,57 @@ device, as before) and two `derecho-osu` cells of the gcc14 MPICH image on cpu
   named for what the benchmark reports. The contract is the factory's; copy
   the fixture again when it changes.~~ **Done 2026-12-18**: factory #14, the
   fixture in #22, run on the 26.12 bases (step 5, "OSU on the 26.12 bases").
-- **Still to do in step 3:**
+- **Still to do in step 3** (all three done 2026-12-21, on the 26.10 test
+  stack: "Step 3 finished" below):
   - Derecho's `host_software:` entries, once the site install (D8) has a home
     on GLADE outside scratch;
   - `MPICH_OFI_NIC_POLICY=GPU`, which needs a per-node-type `env`. It matters
     only once a job spans nodes, and it touches the MPI settings study;
   - the `nvhpc/26.1` pin, for the same reason and because it moves the CPU
     nodes' nvhpc cells.
+
+**Step 3 finished, on the 26.10 test stack, 2026-12-21.** The three items
+above, each settled by what the stack holds:
+- **The nvhpc pin: `nvhpc/26.9`**, in the site's `compiler_map`, so Casper
+  has it too. Both test stacks have 26.9 and nothing else, and the bare name
+  already loaded it, so every nvhpc cell since the switch (the 26.10 smoke,
+  HPL and heFFTe runs) ran with it: the pin changes no figure, it only stops a
+  later default from moving one. Its Open MPI is
+  `openmpi/5.0.11/nvhpc/26.9`, the CUDA-aware build.
+- **aws-ofi-nccl comes from the stack, not a site install.**
+  `aws-ofi-nccl/1.19.0`, built with gcc 12.5.0 and libfabric 2.3.1, is the
+  plugin the runs across nodes measured (2026-12-11 to 14). It is named by
+  full path in `NCCL_NET_PLUGIN`, with `NCCL_NET_GDR_LEVEL=PHB` for GPUDirect
+  RDMA, which is how those runs named it, from a variant. The module itself
+  is not loaded: the job needs only the one file, under `/glade`, which the
+  container already binds.
+- **NCCL stays the archive's own (2.29.2).** The stack's `nccl/2.29.7-1`
+  measured level with it, and `nvhpc/26.9`'s `comm_libs/12.9` holds 2.31.2,
+  which nothing has measured. So `nvhpc_comm_libs` (D9's proposal) is not
+  declared, and the archive's `lib/` copies stay in use.
+- **The NIC policy: `MPICH_OFI_NIC_POLICY=GPU`.** Cray MPICH's default,
+  `BLOCK`, deals local ranks to NICs in index order, with no regard to GPUs.
+  `GPU` puts each rank on the NIC nearest the GPU it has selected, which is
+  what the site's `set_gpu_rank` set and what FastEddy ran with. NCCL needs
+  no such setting: it pairs each GPU with its NIC itself (`NET/Libfabric/0`
+  and `/1`). Never measured here: no Cray MPICH job across A100 nodes has run
+  with it, and the bare-metal OSU study (finding 5) ran without it, at 3.59 us
+  and 23.6 GB/s between nodes, about one NIC's worth.
+- **Where they go: `subclusters.a100.env`**, new. Each is a fact about the
+  node type, not about an app or an MPI family, so the cluster description
+  states it once and every job on that node type gets it, whatever its image.
+  The launcher sets each per rank as a default (`export X="${X:-...}"`), the
+  way it sets `MPICH_GPU_SUPPORT_ENABLED`: an experiment's variant that sets
+  one first measures the alternative, which `--env` would not allow.
+  `MPICH_OFI_NIC_POLICY` is harmless to an Open MPI image, which ignores it.
+- **Open MPI and the plugin.** Under 25.10's `openmpi` module the plugin found
+  no provider, because the module set `FI_PROVIDER=cxi+shm:lnx`. 26.10's
+  `openmpi/5.0.11` sets no `FI_PROVIDER`, so that fix should no longer be
+  needed; not yet run.
+- **Next:** OSU with device buffers across two A100 nodes, Cray MPICH, `BLOCK`
+  against `GPU` as variants, with `MPICH_OFI_NIC_VERBOSE=2` to log which NIC
+  each rank took; then `derecho-nvhpl` on 2 and 4 nodes with no variant, for
+  both families, to show the declared plugin gives what the variant gave.
 
 **The 26.10 test stack, used now, 2026-12-21.** The remaining step-3 items
 and the runs across nodes no longer wait for the site to publish

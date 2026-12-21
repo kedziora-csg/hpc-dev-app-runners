@@ -156,6 +156,25 @@ subclusters:
       # Each GPU's NUMA domain runs in reverse of the cores': 03:00 is on
       # domain 3, C1:00 on domain 0.  Measured, and read per job from sysfs.
       gpus: {count: 4, vendor: nvidia, model: a100_40gb}
+    # Four Slingshot NICs, one beside each GPU on the PCIe bus (GPU 41:00 with
+    # NIC 42:00, C1:00 with C2:00, 03:00 with 01:00, 82:00 with 81:00).  Set for
+    # every job here, as defaults a variant may override (GpuNodesPlan.md, step 3):
+    # - MPICH_OFI_NIC_POLICY=GPU: Cray MPICH puts each rank on the NIC nearest
+    #   the GPU it uses.  Its default, BLOCK, deals local ranks to NICs by
+    #   index, which knows nothing of GPUs.  What the site's set_gpu_rank set.
+    # - NCCL_NET_PLUGIN: NCCL across nodes over Slingshot, through the 26.10
+    #   stack's aws-ofi-nccl/1.19.0 (built with libfabric 2.3.1).  Without it
+    #   NCCL falls back to TCP sockets: HPL-NVIDIA on 4 nodes, 20.5 against
+    #   61.0 TFLOP/s (2026-12-11).  NCCL is the archive's own 2.29.2, measured
+    #   level with the stack's nccl/2.29.7-1.  A full path, under /glade, which
+    #   the container already binds.
+    # - NCCL_NET_GDR_LEVEL=PHB: GPUDirect RDMA, since each GPU and its NIC
+    #   share a CPU, not a PCIe switch.  What the aws-ofi-nccl module sets.
+    # SWITCH WHEN PRODUCTION 26.10 IS OUT: the plugin path is the test stack's.
+    env:
+      MPICH_OFI_NIC_POLICY: GPU
+      NCCL_NET_PLUGIN: /glade/derecho/scratch/bneuman/spack-tests/derecho/26.10/envs/build/apps/__spack_path_placeholder__/__spack_path_placeholder__/_/aws-ofi-nccl/1.19.0/gcc/12.5.0/maqg/lib/libnccl-net-ofi.so
+      NCCL_NET_GDR_LEVEL: PHB
 
 container:
   # Added to the site's /glade and /local_scratch.  All four are Cray: this is
