@@ -783,11 +783,30 @@ while [ "${idx}" -lt "${#cell_name[@]}" ]; do
         # per-rank Apptainer startup and the app's own setup phase, which for
         # some apps dwarfs the measured part -- prefer a figure of merit the app
         # reports itself, and treat this as the fallback.
+        #
+        # defaults.run_timeout bounds one run, so a hung run (Open MPI with
+        # NCCL across A100 nodes, GpuNodesPlan.md) costs itself, not the rest
+        # of the job: timeout sends mpiexec SIGTERM, which it passes to the
+        # ranks, then SIGKILL 30 s later.  124 is timeout's "it ran out";
+        # 137 after the full limit is the SIGKILL that followed.
         t0="$(wall_now)"
-        mpiexec -n ${nranks} ${bound_flags} \
+        run_limit=()
+        [ -n "${HPCRUN_RUN_TIMEOUT:-}" ] && \
+            run_limit=(timeout --signal=TERM --kill-after=30 "${HPCRUN_RUN_TIMEOUT}")
+        "${run_limit[@]}" mpiexec -n ${nranks} ${bound_flags} \
             ${launcher} ${argv} ${APP_ARGS} > app.out 2>&1
         rc=$?
         wall="$(wall_elapsed "${t0}")"
+        timed_out=false
+        if [ "${#run_limit[@]}" -gt 0 ]; then
+            case "${rc}" in
+                124) timed_out=true ;;
+                137) awk -v w="${wall}" -v t="${HPCRUN_RUN_TIMEOUT}" \
+                         'BEGIN { exit !(w >= t) }' && timed_out=true ;;
+            esac
+            [ "${timed_out}" = true ] && \
+                echo "    TIMED OUT after ${HPCRUN_RUN_TIMEOUT}s (defaults.run_timeout); killed"
+        fi
 
         # A failed run is the one case where the log must show the output,
         # because there is nothing else to say about it.
@@ -821,6 +840,7 @@ while [ "${idx}" -lt "${#cell_name[@]}" ]; do
         result_set  repeats "${HPCRUN_REPEATS}"
         result_set  wall_s "${wall}"
         result_set  exit   "${rc}"
+        [ "${timed_out}" = true ] && result_set timed_out true
         result_set  warm   "${warm}"
         result_metrics_from_file "${rundir}/metrics.kv"
         result_emit results.jsonl

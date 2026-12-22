@@ -51,6 +51,11 @@
           "type": "integer",
           "minimum": 1
         },
+        "run_timeout": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Seconds one run may take, launch to exit. A run still going then is killed (SIGTERM, then SIGKILL 30 s later), recorded with exit 124 and timed_out, and the job goes on to the next run. Without it a hung run holds the job until the scheduler's walltime, and every run after it is lost. Set it well above a normal run's wall_s."
+        },
         "exclusive": {
           "type": "boolean",
           "default": true,

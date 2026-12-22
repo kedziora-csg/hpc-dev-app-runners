@@ -60,6 +60,7 @@ Job-level settings. Anything an app does not override itself.
 | `nodes` | integer |  | at least 1 |  |
 | `queue` | string |  |  |  |
 | `repeats` | integer |  | at least 1 | Times each cell is run. Reported as min and median, never as a single sample. |
+| `run_timeout` | integer |  | at least 1 | Seconds one run may take, launch to exit. A run still going then is killed (SIGTERM, then SIGKILL 30 s later), recorded with exit 124 and timed_out, and the job goes on to the next run. Without it a hung run holds the job until the scheduler's walltime, and every run after it is lost. Set it well above a normal run's wall_s. |
 | `scale` | string |  |  | HPCRUN_SCALE: an app-defined size class (smoke, node, weak, strong). |
 | `target_seconds` | integer |  | at least 1 |  |
 | `walltime` | string |  | matches `/^[0-9]{1,3}:[0-5][0-9]:[0-5][0-9]$/` |  |
