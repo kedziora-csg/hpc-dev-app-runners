@@ -797,6 +797,18 @@ def render(sf, source_rel=None):
         out.append("esac")
     out.append("")
 
+    if subs:
+        out.append("#-- each node type's own environment " + "-" * 37)
+        out += _case("bench_site_node_env",
+                     dict((n, ["%s=%s" % (k, v) for k, v in
+                               sorted((subs[n].get("env") or {}).items())])
+                          for n in names if subs[n].get("env")),
+                     names,
+                     comment="NAME=VALUE, space separated, for every job on this node type\n"
+                             "(subclusters.<name>.env).  The launcher sets each per rank, as a\n"
+                             "default a variant's own setting overrides.")
+        out.append("")
+
     out.append("#-- the container " + "-" * 56)
     out.append(_assign("HPCRUN_CONTAINER_RUNTIME", cont["runtime"],
                        "container.runtime"))

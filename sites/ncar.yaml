@@ -62,11 +62,15 @@ modules:
   # because the site-default intel module IS the oneAPI toolchain; gcc14 is
   # pinned rather than following whatever the bare `gcc` module defaults to.
   # 14.4.0 since the 26.10 test stacks (2026-12-21), which have no 14.3.0.
+  # nvhpc is pinned too (GpuNodesPlan.md, D9): under 25.10 the bare name loaded
+  # 25.9, with NCCL 2.27.7.  Both 26.10 stacks have 26.9 alone, which is what
+  # every nvhpc cell since has run with; the pin keeps a later default from
+  # moving it unseen.
   compiler_map:
     oneapi: intel
     gcc14: gcc/14.4.0
     gcc: gcc
-    nvhpc: nvhpc
+    nvhpc: nvhpc/26.9
     aocc: aocc
     clang: clang
 

@@ -127,6 +127,7 @@ def job_env(exp, job, results_dir, profile=None):
         "HPCRUN_TARGET_SECONDS=%s" % _sh(job.target_seconds),
         "HPCRUN_NODES=%s" % _sh(job.nodes),
         "HPCRUN_REPEATS=%s" % _sh(job.repeats),
+        "HPCRUN_RUN_TIMEOUT=%s" % _sh(getattr(job, "run_timeout", None) or ""),
         "HPCRUN_ALLOW_UNDERSUBSCRIBED=%s"
         % _sh("true" if exp.defaults["allow_undersubscribed"] else "false"),
     ]

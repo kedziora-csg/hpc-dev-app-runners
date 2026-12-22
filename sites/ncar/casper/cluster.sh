@@ -152,6 +152,16 @@ case "${HPCRUN_SUBCLUSTER}" in
         ;;
 esac
 
+#-- each node type's own environment -------------------------------------
+# NAME=VALUE, space separated, for every job on this node type
+# (subclusters.<name>.env).  The launcher sets each per rank, as a
+# default a variant's own setting overrides.
+bench_site_node_env () {
+    case "$1" in
+        *       ) echo '' ;;
+    esac
+}
+
 #-- the container --------------------------------------------------------
 [ -n "${HPCRUN_CONTAINER_RUNTIME+set}" ] || HPCRUN_CONTAINER_RUNTIME='apptainer'
 [ -n "${HPCRUN_BINDS+set}" ] || HPCRUN_BINDS='/glade /local_scratch /proc'
@@ -176,7 +186,7 @@ bench_site_compiler_module () {
         clang   ) echo 'clang' ;;
         gcc     ) echo 'gcc' ;;
         gcc14   ) echo 'gcc/14.4.0' ;;
-        nvhpc   ) echo 'nvhpc' ;;
+        nvhpc   ) echo 'nvhpc/26.9' ;;
         oneapi  ) echo 'intel' ;;
         *       ) echo '' ;;
     esac

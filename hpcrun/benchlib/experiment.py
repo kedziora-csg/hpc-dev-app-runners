@@ -105,6 +105,7 @@ class Job(object):
         self.repeats = defaults["repeats"]
         self.scale = app.get("scale") or defaults["scale"]
         self.target_seconds = app.get("target_seconds") or defaults["target_seconds"]
+        self.run_timeout = defaults.get("run_timeout")
 
     @property
     def tag(self):
@@ -127,6 +128,7 @@ class Experiment(object):
             "repeats": d.get("repeats", 1),
             "scale": d.get("scale", "node"),
             "target_seconds": d.get("target_seconds", 60),
+            "run_timeout": d.get("run_timeout"),
             "allow_undersubscribed": bool(d.get("allow_undersubscribed", False)),
             "exclusive": bool(d.get("exclusive", True)),
         }

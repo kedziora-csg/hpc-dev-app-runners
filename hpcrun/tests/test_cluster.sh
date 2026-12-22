@@ -491,6 +491,33 @@ case "${out}" in
     *)                                    bad "no warning on a CPU node type" "${out}" ;;
 esac
 
+echo
+echo "a node type's own environment"
+node_env="bench_site_node_env () { case \"\$1\" in
+                 gpu) echo 'NIC_POLICY=GPU NET_PLUGIN=/x/libnet.so' ;; *) echo '' ;; esac; }"
+out="$(run "${node_env}
+            HPCRUN_SUBCLUSTER=gpu
+            make_apptainer_launcher '${TMP}/ne.sh' '${TMP}/fs/image.sif' mpich && cat '${TMP}/ne.sh'")"
+echo "${out}" | grep -q '^export NIC_POLICY="${NIC_POLICY:-GPU}"$' \
+    && echo "${out}" | grep -q '^export NET_PLUGIN="${NET_PLUGIN:-/x/libnet.so}"$' \
+    && ok "each variable is set per rank, as a default" \
+    || bad "the node type's env is not in the launcher" "${out}"
+echo "${out}" | grep -q -- '--env NIC_POLICY' \
+    && bad "the node type's env went to --env, where a variant cannot override it" "${out}" \
+    || ok "and not through --env, which would override a variant"
+bash -n "${TMP}/ne.sh" && ok "the launcher with node-type env parses" || bad "syntax error with node-type env"
+out="$(PATH="${TMP}/stubrt:${PATH}" HPCRUN_GPU_BIND=none NIC_POLICY=BLOCK \
+       bash -c ". '${TMP}/ne.sh' true >/dev/null; echo \"P=\${NIC_POLICY} N=\${NET_PLUGIN}\"")"
+want "a variant's own setting wins; the rest take the node type's" "P=BLOCK N=/x/libnet.so" "${out}"
+out="$(run "${node_env}
+            HPCRUN_SUBCLUSTER=cpu
+            make_apptainer_launcher '${TMP}/nc.sh' '${TMP}/fs/image.sif' mpich && cat '${TMP}/nc.sh'")"
+case "${out}" in *NIC_POLICY*) bad "another node type's env leaked in" "${out}" ;;
+                 *) ok "another node type gets none of it" ;; esac
+out="$(run "make_apptainer_launcher '${TMP}/n0.sh' '${TMP}/fs/image.sif' mpich && echo built")"
+case "${out}" in *built) ok "a cluster.sh with no node-type env still builds a launcher" ;;
+                 *) bad "a cluster.sh with no bench_site_node_env breaks the launcher" "${out}" ;; esac
+
 #-- which GPU each rank gets ----------------------------------------------------
 echo
 echo "GPU binding"

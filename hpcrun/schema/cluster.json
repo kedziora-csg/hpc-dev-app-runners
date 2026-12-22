@@ -592,6 +592,21 @@
               "default": true,
               "description": "False means no job has yet run on this node type. hpcrun/validate says so, as it does for an unverified cluster."
             },
+            "env": {
+              "type": "object",
+              "additionalProperties": false,
+              "description": "Environment for every job on this node type, whatever its image: a fact about this hardware, such as which NIC a rank should use (Derecho's a100 nodes have four, and MPICH_OFI_NIC_POLICY=GPU puts each rank on the one beside its GPU). Each is a default, set per rank before the container starts: a variable already set, by a variant for one, is left as it is, so an experiment can measure the alternative. A variable one MPI family reads is harmless to the other, which ignores it.",
+              "patternProperties": {
+                "^[A-Za-z_][A-Za-z0-9_]*$": {
+                  "type": [
+                    "string",
+                    "integer",
+                    "boolean"
+                  ],
+                  "description": "The value, exported as it is written."
+                }
+              }
+            },
             "images": {
               "type": "object",
               "additionalProperties": false,
